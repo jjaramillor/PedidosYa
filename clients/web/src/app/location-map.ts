@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import type * as L from 'leaflet';
 import { Api } from './api';
+import { validCoordinates } from './account-controls';
 
 export interface Point {
   latitude: number;
@@ -44,8 +45,11 @@ export class LocationMap implements AfterViewInit, OnChanges, OnDestroy {
     this.leaflet = await import('leaflet');
     if (this.destroyed) return;
     const L = this.leaflet;
+    const initial = validCoordinates(this.point())
+      ? this.point()
+      : { latitude: -12.0464, longitude: -77.0428 };
     this.map = L.map(this.canvas().nativeElement).setView(
-      [this.point().latitude, this.point().longitude],
+      [initial.latitude, initial.longitude],
       14,
     );
     this.map.on('click', (event: L.LeafletMouseEvent) => {
@@ -70,6 +74,7 @@ export class LocationMap implements AfterViewInit, OnChanges, OnDestroy {
     const L = this.leaflet;
     if (!this.map || !L) return;
     const point = this.point();
+    if (!validCoordinates(point)) return;
     const position: L.LatLngTuple = [point.latitude, point.longitude];
     if (!this.marker)
       this.marker = L.circleMarker(position, { color: '#244c3d', fillOpacity: 1, radius: 8 })

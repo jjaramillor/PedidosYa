@@ -222,7 +222,17 @@
   @if (tab() === 'account') {
     @if (!user()) {
       <section class="panel narrow">
-        <h1>{{ register ? 'Crea tu cuenta' : 'Bienvenido de nuevo' }}</h1>
+        <h1>
+          {{
+            register ? 'Crea tu cuenta' : recovery ? 'Recupera tu acceso' : 'Bienvenido de nuevo'
+          }}
+        </h1>
+        @if (recovery) {
+          <p>
+            Al confirmar el código se cerrarán todas tus sesiones anteriores y se abrirá una nueva
+            en este navegador.
+          </p>
+        }
         @if (!challenge) {
           <form (ngSubmit)="run(requestCode.bind(this))">
             <label
@@ -243,12 +253,32 @@
                 }}).</label
               >
             }
-            <button [disabled]="busy()">Enviar código</button>
+            <button [disabled]="busy() || resendSeconds() > 0">Enviar código</button>
+            @if (resendSeconds() > 0) {
+              <p>Podrás solicitar otro código en {{ resendSeconds() }} s.</p>
+            }
           </form>
-          <button class="secondary" (click)="register = !register">
-            {{ register ? 'Ya tengo cuenta' : 'Registrarme' }}
+          <button
+            class="secondary"
+            [disabled]="busy()"
+            (click)="changeLoginMode(register || recovery ? 'login' : 'register')"
+          >
+            {{ register || recovery ? 'Ya tengo cuenta' : 'Registrarme' }}
           </button>
+          @if (!register) {
+            <button
+              class="secondary"
+              [disabled]="busy()"
+              (click)="changeLoginMode(recovery ? 'login' : 'recovery')"
+            >
+              {{ recovery ? 'Volver al ingreso' : 'Recuperar acceso y cerrar otras sesiones' }}
+            </button>
+          }
         } @else {
+          <p>
+            Código solicitado para <strong>{{ email }}</strong
+            >. Usa solo el código más reciente.
+          </p>
           <form (ngSubmit)="run(verify.bind(this))">
             <label
               >Código del correo<input
@@ -261,7 +291,16 @@
                 [(ngModel)]="code" /></label
             ><button [disabled]="busy()">Confirmar</button>
           </form>
-          <button class="secondary" (click)="challenge = ''">Solicitar otro código</button>
+          <button
+            class="secondary"
+            [disabled]="busy() || resendSeconds() > 0"
+            (click)="run(requestCode.bind(this))"
+          >
+            {{ resendSeconds() > 0 ? 'Reenviar en ' + resendSeconds() + ' s' : 'Reenviar código' }}
+          </button>
+          <button class="secondary" [disabled]="busy()" (click)="changeEmail()">
+            Cambiar correo
+          </button>
         }
       </section>
     } @else {
@@ -269,6 +308,35 @@
         <h1>Hola, {{ user().displayName }}</h1>
         <p>{{ user().email }}</p>
         <button (click)="run(logout.bind(this))">Cerrar sesión</button>
+        <details>
+          <summary>Dispositivos y sesiones</summary>
+          <button class="secondary" [disabled]="busy()" (click)="run(loadSessions.bind(this))">
+            Consultar sesiones
+          </button>
+          @for (session of sessions(); track session.id) {
+            <article class="account-entry">
+              <strong>{{ session.deviceName }}</strong>
+              @if (session.id === currentSessionId) {
+                <span> · Este navegador</span>
+              }
+              <p>
+                Inicio: {{ session.createdAt | date: 'short' }} · Vence:
+                {{ session.expiresAt | date: 'short' }}
+              </p>
+              @if (session.revokedAt) {
+                <p>Sesión cerrada</p>
+              } @else {
+                <button
+                  class="secondary"
+                  [disabled]="busy()"
+                  (click)="run(revokeSession.bind(this, session.id))"
+                >
+                  Cerrar esta sesión
+                </button>
+              }
+            </article>
+          }
+        </details>
         <h2>Privacidad y preferencias</h2>
         <label>Nombre visible<input [(ngModel)]="accountName" /></label
         ><label class="check"
@@ -277,6 +345,47 @@
         ><button class="secondary" (click)="run(savePreferences.bind(this))">
           Guardar preferencias
         </button>
+        <details>
+          <summary>Historial de consentimientos</summary>
+          @for (item of consentHistory(); track $index) {
+            <p>
+              {{
+                item.kind === 'terms'
+                  ? 'Términos'
+                  : item.kind === 'privacy'
+                    ? 'Privacidad'
+                    : 'Promociones'
+              }}
+              · {{ item.version }} · {{ item.accepted ? 'Aceptado' : 'Retirado' }} ·
+              {{ item.recordedAt | date: 'short' }}
+            </p>
+          }
+        </details>
+        <details>
+          <summary>Retirar un consentimiento obligatorio</summary>
+          <p>
+            Retirar términos o privacidad desactiva la cuenta y cierra todas tus sesiones. No
+            elimina la cuenta. Para volver a usarla se requiere revisión y reactivación por soporte.
+          </p>
+          <label
+            >Consentimiento<select [(ngModel)]="withdrawKind">
+              <option value="privacy">Privacidad</option>
+              <option value="terms">Términos</option>
+            </select></label
+          >
+          <label
+            >Escribe RETIRAR para confirmar<input
+              autocomplete="off"
+              [(ngModel)]="withdrawConfirmation"
+          /></label>
+          <button
+            class="secondary"
+            [disabled]="busy() || withdrawConfirmation !== 'RETIRAR'"
+            (click)="run(withdrawConsent.bind(this))"
+          >
+            Retirar y desactivar cuenta
+          </button>
+        </details>
         <details>
           <summary>Cerrar mi cuenta</summary>
           <p>
@@ -301,36 +410,78 @@
         @for (item of addresses(); track item.id) {
           <p>
             {{ item.label }} · {{ item.street }}
-            <button class="secondary" (click)="run(deleteAddress.bind(this, item.id))">
+            <button
+              class="secondary"
+              [disabled]="busy()"
+              (click)="editAddress(item)"
+              [attr.aria-label]="'Editar dirección ' + item.label"
+            >
+              Editar
+            </button>
+            <button
+              class="secondary"
+              [disabled]="busy()"
+              (click)="run(deleteAddress.bind(this, item.id))"
+              [attr.aria-label]="'Eliminar dirección ' + item.label"
+            >
               Eliminar
             </button>
           </p>
         }
         <form (ngSubmit)="run(saveAddress.bind(this))">
-          <label>Etiqueta<input name="label" [(ngModel)]="address.label" required /></label
-          ><label>Dirección<input name="street" [(ngModel)]="address.street" required /></label
-          ><label>Referencia<input name="reference" [(ngModel)]="address.reference" /></label>
-          <p>Selecciona en el mapa el punto de entrega.</p>
-          <location-map
-            [point]="{ latitude: latitude, longitude: longitude }"
-            [editable]="true"
-            (selected)="latitude = $event.latitude; longitude = $event.longitude"
-          />
-          <div class="row">
-            <label
-              >Latitud<input
-                name="lat"
-                type="number"
-                step="any"
-                [(ngModel)]="latitude"
-                required /></label
-            ><label
-              >Longitud<input name="lng" type="number" step="any" [(ngModel)]="longitude" required
-            /></label>
-          </div>
-          <button type="button" class="secondary" (click)="run(locate.bind(this))">
-            Usar ubicación actual</button
-          ><button [disabled]="busy()">Guardar dirección</button>
+          <fieldset class="account-fields" [disabled]="busy()">
+            <legend>{{ editAddressId ? 'Editar dirección' : 'Nueva dirección' }}</legend>
+            <label>Etiqueta<input name="label" [(ngModel)]="address.label" required /></label
+            ><label>Dirección<input name="street" [(ngModel)]="address.street" required /></label
+            ><label>Referencia<input name="reference" [(ngModel)]="address.reference" /></label>
+            <p>Selecciona en el mapa el punto de entrega.</p>
+            <location-map
+              [point]="{ latitude: latitude, longitude: longitude }"
+              [editable]="!busy()"
+              (selected)="latitude = $event.latitude; longitude = $event.longitude"
+            />
+            <div class="row">
+              <label
+                >Latitud<input
+                  name="lat"
+                  type="number"
+                  step="any"
+                  min="-90"
+                  max="90"
+                  [(ngModel)]="latitude"
+                  required /></label
+              ><label
+                >Longitud<input
+                  name="lng"
+                  type="number"
+                  step="any"
+                  min="-180"
+                  max="180"
+                  [(ngModel)]="longitude"
+                  required
+              /></label>
+            </div>
+            <button type="button" class="secondary" (click)="run(locate.bind(this))">
+              Usar ubicación actual
+            </button>
+            <button type="button" class="secondary" (click)="run(checkCoverage.bind(this))">
+              Comprobar cobertura
+            </button>
+            @if (coverageName()) {
+              <p role="status" class="notice">
+                Cobertura disponible: {{ coverageName() }}. Se comprobará otra vez al guardar y al
+                cotizar.
+              </p>
+            }
+            <button [disabled]="busy()">
+              {{ editAddressId ? 'Guardar cambios de dirección' : 'Guardar dirección' }}
+            </button>
+            @if (editAddressId) {
+              <button type="button" class="secondary" (click)="cancelAddressEdit()">
+                Cancelar edición
+              </button>
+            }
+          </fieldset>
         </form>
       </section>
     }

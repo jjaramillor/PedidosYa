@@ -477,3 +477,17 @@ summary:focus-visible {
     flex-wrap: wrap;
   }
 }
+.account-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.account-fields legend {
+  font-weight: 650;
+  margin: 12px 0;
+}
+.account-entry {
+  border-bottom: 1px solid var(--border, #d7ded7);
+  padding: 12px 0;
+}

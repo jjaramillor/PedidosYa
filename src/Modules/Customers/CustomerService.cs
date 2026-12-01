@@ -42,8 +42,10 @@ public sealed class CustomerService(NpgsqlDataSource source):ICustomerDirectory,
  public async Task DeleteAsync(Caller caller,Guid id,CancellationToken ct)
  {
   await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);
-  await ExecuteAsync(db,tx,"DELETE FROM customers.addresses WHERE id=@id AND user_id=@user",ct,("id",id),("user",caller.Id));
-  await AuditAsync(db,tx,caller,"customers",id,"address.deleted","user request",ct);await tx.CommitAsync(ct);
+  await using var deletion=Command(db,tx,"DELETE FROM customers.addresses WHERE id=@id AND user_id=@user",("id",id),("user",caller.Id));
+  if(await deletion.ExecuteNonQueryAsync(ct)>0)
+   await AuditAsync(db,tx,caller,"customers",id,"address.deleted","user request",ct);
+  await tx.CommitAsync(ct);
  }
  public async Task RateAsync(Caller caller,Guid orderId,SaveRating request,IOrderDirectory orders,CancellationToken ct)
  {

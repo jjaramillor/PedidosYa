@@ -20,7 +20,8 @@ public static class BrowserSessions
             Results.Ok(new { Token = antiforgery.GetAndStoreTokens(context).RequestToken }));
         group.MapGet("/status",(HttpContext context)=>Results.Ok(new{
             Authenticated=context.User.Identity?.IsAuthenticated==true,
-            CanRefresh=context.Request.Cookies.ContainsKey(RefreshCookie)
+            CanRefresh=context.Request.Cookies.ContainsKey(RefreshCookie),
+            SessionId=context.User.Identity?.IsAuthenticated==true ? context.User.FindFirst("sid")?.Value : null
         }));
         group.MapPost("/verify", async (VerifyOtp request, IdentityService identity, HttpContext context, CancellationToken ct) =>
             Store(context, await identity.VerifyAsync(request, context.TraceIdentifier, ct), app.Environment)).RequireRateLimiting("otp");
@@ -47,6 +48,15 @@ public static class BrowserSessions
             context.Response.Cookies.Delete(RefreshCookie, Options(app.Environment, "/api/v1/identity/browser"));
             return Results.NoContent();
         });
+        group.MapPost("/withdraw-consent", async (ConsentChange request, AccountService accounts, HttpContext context, CancellationToken ct) =>
+        {
+            if(request.Kind is not ("terms" or "privacy") || request.Accepted)
+                throw new Delivery.BuildingBlocks.ApiException(400,"invalid_withdrawal","Selecciona términos o privacidad para retirar el consentimiento.");
+            await accounts.SetConsentAsync(Guid.Parse(context.User.FindFirst("sub")!.Value),request,context.TraceIdentifier,ct);
+            context.Response.Cookies.Delete(AccessCookie, Options(app.Environment, "/"));
+            context.Response.Cookies.Delete(RefreshCookie, Options(app.Environment, "/api/v1/identity/browser"));
+            return Results.NoContent();
+        }).RequireAuthorization();
         group.MapPost("/close-account", async (AccountService accounts, HttpContext context, CancellationToken ct) =>
         {
             await accounts.CloseAsync(Guid.Parse(context.User.FindFirst("sub")!.Value), context.TraceIdentifier, ct);

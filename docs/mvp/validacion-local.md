@@ -1,5 +1,7 @@
 # Hito: validación local integrada
 
+Avance del 1 de diciembre de 2026: [acceso, cuenta y direcciones](acceso-cuenta-direcciones.md). Cinco mejoras y recorrido web con cuenta ficticia; 79 pruebas de backend/arquitectura, 13 web y compilación Angular aprobadas. El registro enlazado distingue evidencia HTTP, web y límites del ensayo.
+
 Resultado: 74 pruebas .NET aprobadas (38 de unidad/arquitectura y 36 de integración), sin fallos ni omitidas. PostgreSQL/PostGIS y Redis reales mediante Testcontainers. Angular compila en producción.
 
 El recorrido HTTP independiente terminó con dos pedidos cerrados, uno con tarjeta sandbox y otro en efectivo, ambos por S/ 34.56. Ejecución `41d27e69`. Se verificaron OTP vía Mailpit, participantes aprobados, catálogo, cotización, aceptación comercial, asignación, retiro y entrega con PIN, ubicación sintética, captura, valoración y liquidación marcada como ficticia. No hubo dinero real ni correo externo.

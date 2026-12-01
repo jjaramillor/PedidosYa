@@ -6,6 +6,8 @@ La copia exacta de la matriz y el SHA-256 de la fuente están en [matriz-origina
 
 ## Implementación
 
+Avance del 1 de diciembre de 2026: [cinco mejoras de acceso, cuenta y direcciones](acceso-cuenta-direcciones.md), con espera OTP, recuperación/sesiones, retiro de consentimientos, edición de direcciones y cobertura explícita. La aceptación integral de esas funcionalidades sigue abierta en el TODO.
+
 - Backend .NET 10: Identity, Customers, Configuration, Merchants, Pricing, Orders, Payments, Dispatch, Deliveries, Ledger, Support y Notifications. Los módulos acceden a sus propios esquemas y se comunican mediante Contracts; Building Blocks mantiene infraestructura compartida.
 - Angular 21: cliente, comercio y administración. Sesiones en cookies HttpOnly, CSRF, catálogo, mapas, carrito persistido, cotización, checkout, SignalR, preferencias, roles, documentos y operación.
 - Flutter: registro/acceso, cliente y repartidor. Refresh token en almacenamiento seguro; acceso en memoria. Ofertas, navegación, PIN, fotografía, ganancias y ubicación durante una entrega activa y con la app abierta. El cliente móvil actualiza el seguimiento cada diez segundos; la web usa SignalR.

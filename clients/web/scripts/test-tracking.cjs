@@ -11,6 +11,7 @@ execFileSync(process.execPath, [
   path.join(web, 'src/app/tracking-session.ts'),
   path.join(web, 'src/app/admin-sections.ts'),
   path.join(web, 'src/app/refund-intent.ts'),
+  path.join(web, 'src/app/account-controls.ts'),
   '--target',
   'ES2022',
   '--module',
@@ -224,4 +225,36 @@ test('role deletion UI recognizes the systemRole contract and rejects unknown ro
   assert.equal(canDeleteCustomRole(roles, 'admin'), false);
   assert.equal(canDeleteCustomRole(roles, 'missing'), false);
   assert.equal(canDeleteCustomRole(roles, 'qa-role'), true);
+});
+
+const { OtpCooldown, validCoordinates, currentCoverage } = require(
+  path.join(output, 'account-controls.js'),
+);
+test('OTP cooldown follows the normalized email across form and purpose changes', () => {
+  let now = 100000;
+  const cooldown = new OtpCooldown(() => now);
+  cooldown.sent(' User@Example.Test ', 60);
+  assert.equal(cooldown.remaining('user@example.test'), 60);
+  assert.equal(cooldown.remaining('other@example.test'), 0);
+  now += 59001;
+  assert.equal(cooldown.remaining('USER@example.test'), 1);
+  now += 999;
+  assert.equal(cooldown.remaining('user@example.test'), 0);
+});
+test('coverage becomes stale after either coordinate changes and rejects empty or invalid input', () => {
+  const result = { latitude: -12, longitude: -77, name: 'Zona QA' };
+  assert.equal(currentCoverage(result, { latitude: -12, longitude: -77 }), 'Zona QA');
+  assert.equal(currentCoverage(result, { latitude: -12.01, longitude: -77 }), '');
+  assert.equal(currentCoverage(result, { latitude: -12, longitude: -77.01 }), '');
+  for (const point of [
+    { latitude: null, longitude: -77 },
+    { latitude: NaN, longitude: 0 },
+    { latitude: 91, longitude: 0 },
+    { latitude: 0, longitude: Infinity },
+    { latitude: 0, longitude: -181 },
+  ]) {
+    assert.equal(validCoordinates(point), false);
+    assert.equal(currentCoverage(result, point), '');
+  }
+  assert.equal(validCoordinates({ latitude: 90, longitude: -180 }), true);
 });

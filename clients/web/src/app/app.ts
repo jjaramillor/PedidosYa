@@ -1,4 +1,4 @@
-import { Component, inject, signal, OnInit } from '@angular/core';
+import { Component, inject, signal, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from './api';
@@ -8,13 +8,14 @@ import { Tracking } from './tracking';
 import { TrackingRefresh } from './tracking-session';
 import { CardPayment } from './card-payment';
 import { LocationMap } from './location-map';
+import { OtpCooldown, validCoordinates, currentCoverage, CoverageResult } from './account-controls';
 @Component({
   selector: 'app-root',
   imports: [CommonModule, FormsModule, MerchantWorkspace, AdminWorkspace, CardPayment, LocationMap],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
-export class App implements OnInit {
+export class App implements OnInit, OnDestroy {
   private api = inject(Api);
   private tracking = inject(Tracking);
   readonly trackingState = this.tracking.state;
@@ -37,6 +38,64 @@ export class App implements OnInit {
   marketing = false;
   closeConfirmation = '';
   accountName = '';
+  recovery = false;
+  sessions = signal<any[]>([]);
+  currentSessionId = '';
+  consentHistory = signal<any[]>([]);
+  withdrawKind = 'privacy';
+  withdrawConfirmation = '';
+  private cooldown = new OtpCooldown();
+  otpTick = signal(0);
+  private otpTimer = setInterval(() => this.otpTick.update((value) => value + 1), 1000);
+  resendSeconds() {
+    this.otpTick();
+    return this.cooldown.remaining(this.email);
+  }
+  ngOnDestroy() {
+    clearInterval(this.otpTimer);
+    void this.tracking.stop().catch(() => {});
+  }
+  changeLoginMode(mode: 'login' | 'register' | 'recovery') {
+    this.register = mode === 'register';
+    this.recovery = mode === 'recovery';
+    this.challenge = '';
+    this.code = '';
+  }
+  changeEmail() {
+    this.challenge = '';
+    this.code = '';
+  }
+  async loadSessions() {
+    await this.api.call('/identity/me');
+    const status = await this.api.call('/identity/browser/status');
+    this.currentSessionId = status.sessionId || '';
+    this.sessions.set(await this.api.call('/identity/sessions'));
+  }
+  async revokeSession(id: string) {
+    if (id === this.currentSessionId) {
+      await this.logout();
+      return;
+    }
+    await this.api.call('/identity/sessions/' + id, 'DELETE');
+    await this.loadSessions();
+    this.notice.set('Sesión cerrada. Las otras sesiones siguen disponibles.');
+  }
+  async withdrawConsent() {
+    if (this.withdrawConfirmation !== 'RETIRAR') throw new Error('Escribe RETIRAR para confirmar.');
+    const version =
+      this.withdrawKind === 'terms' ? this.policies.termsVersion : this.policies.privacyVersion;
+    await this.api.call('/identity/browser/withdraw-consent', 'POST', {
+      kind: this.withdrawKind,
+      version,
+      accepted: false,
+    });
+    await this.tracking.stop().catch(() => {});
+    this.clearAccount();
+    await this.api.resetCsrf();
+    this.notice.set(
+      'Consentimiento retirado. Tu cuenta quedó desactivada y todas tus sesiones se cerraron.',
+    );
+  }
   notifications = signal<any[]>([]);
   cases = signal<any[]>([]);
   selectedCase = signal<any>(null);
@@ -94,6 +153,7 @@ export class App implements OnInit {
     this.addresses.set(await this.api.call('/addresses'));
     this.addressId = this.addresses()[0]?.id || '';
     this.selectAddress();
+    if (this.editAddressId === id) this.cancelAddressEdit();
   }
   async savePreferences() {
     await this.api.call('/identity/consents', 'PUT', {
@@ -106,6 +166,7 @@ export class App implements OnInit {
       this.user.set(await this.api.call('/identity/me'));
     }
     this.notice.set('Preferencias guardadas.');
+    this.consentHistory.set(await this.api.call('/identity/consents'));
   }
   async closeAccount() {
     if (this.closeConfirmation !== 'CERRAR')
@@ -158,6 +219,25 @@ export class App implements OnInit {
   latitude = -12.0464;
   longitude = -77.0428;
   address = { label: 'Casa', street: '', reference: '' };
+  editAddressId = '';
+  coverage = signal<CoverageResult | null>(null);
+  coverageName() {
+    return currentCoverage(this.coverage(), { latitude: this.latitude, longitude: this.longitude });
+  }
+  editAddress(item: any) {
+    this.editAddressId = item.id;
+    this.address = { label: item.label, street: item.street, reference: item.reference };
+    this.latitude = item.location.latitude;
+    this.longitude = item.location.longitude;
+    this.coverage.set(null);
+    this.quote.set(null);
+  }
+  cancelAddressEdit() {
+    this.editAddressId = '';
+    this.address = { label: 'Casa', street: '', reference: '' };
+    this.coverage.set(null);
+    this.selectAddress();
+  }
   search = '';
   category = '';
   radius = 10;
@@ -232,6 +312,8 @@ export class App implements OnInit {
     );
   }
   async requestCode() {
+    if (this.resendSeconds())
+      throw new Error('Espera antes de solicitar otro código para este correo.');
     const body = this.register
       ? {
           email: this.email,
@@ -245,12 +327,21 @@ export class App implements OnInit {
         }
       : { email: this.email, deviceName: 'Navegador web' };
     const result = await this.api.call(
-      this.register ? '/identity/otp/request' : '/identity/login',
+      this.register
+        ? '/identity/otp/request'
+        : this.recovery
+          ? '/identity/recovery'
+          : '/identity/login',
       'POST',
       body,
     );
     this.challenge = result.challengeId;
-    this.notice.set('Revisa tu correo e introduce el código recibido.');
+    this.code = '';
+    this.cooldown.sent(this.email, result.retryAfterSeconds || 60);
+    this.otpTick.update((value) => value + 1);
+    this.notice.set(
+      'Si el correo puede acceder, recibirás un código válido por cinco minutos. Revisa también spam.',
+    );
   }
   async verify() {
     const session = await this.api.call('/identity/browser/verify', 'POST', {
@@ -277,6 +368,7 @@ export class App implements OnInit {
       ),
     );
     const consents = await this.api.call('/identity/consents');
+    this.consentHistory.set(consents);
     this.marketing = consents.find((item: any) => item.kind === 'marketing')?.accepted || false;
     this.accountName = this.user()?.displayName || '';
     await this.restoreCart();
@@ -316,6 +408,15 @@ export class App implements OnInit {
     this.marketing = false;
     this.accountName = '';
     this.closeConfirmation = '';
+    this.withdrawConfirmation = '';
+    this.consentHistory.set([]);
+    this.sessions.set([]);
+    this.currentSessionId = '';
+    this.editAddressId = '';
+    this.coverage.set(null);
+    this.recovery = false;
+    this.register = false;
+    this.consent = false;
     this.email = '';
     this.name = '';
     this.code = '';
@@ -340,17 +441,31 @@ export class App implements OnInit {
     this.longitude = location.coords.longitude;
   }
   async saveAddress() {
-    await this.api.call('/coverage', 'POST', {
-      latitude: this.latitude,
-      longitude: this.longitude,
-    });
-    const created = await this.api.call('/addresses', 'POST', {
-      ...this.address,
-      location: { latitude: this.latitude, longitude: this.longitude },
-    });
+    const location = { latitude: this.latitude, longitude: this.longitude };
+    await this.checkCoverage();
+    const id = this.editAddressId;
+    const created = await this.api.call(
+      id ? '/addresses/' + id : '/addresses',
+      id ? 'PUT' : 'POST',
+      {
+        ...this.address,
+        location,
+      },
+    );
     this.addresses.set(await this.api.call('/addresses'));
     this.addressId = created.id;
+    this.editAddressId = '';
+    this.address = { label: 'Casa', street: '', reference: '' };
+    this.selectAddress();
     this.notice.set('Dirección guardada dentro de la cobertura.');
+  }
+  async checkCoverage() {
+    this.coverage.set(null);
+    const point = { latitude: this.latitude, longitude: this.longitude };
+    if (!validCoordinates(point))
+      throw new Error('Indica una latitud entre -90 y 90 y una longitud entre -180 y 180.');
+    const result = await this.api.call('/coverage', 'POST', point);
+    this.coverage.set({ ...point, name: result.name });
   }
   async searchCatalog() {
     const query = new URLSearchParams({

@@ -15,7 +15,7 @@ namespace Delivery.Modules.Identity;
 public sealed record RequestOtp(string Email, string DisplayName, bool AcceptTerms, string Purpose = "register", bool AcceptPrivacy = false, string DeviceName = "unknown", string? TermsVersion = null, string? PrivacyVersion = null);
 public sealed record RequestLogin(string Email, string DeviceName = "unknown");
 public sealed record VerifyOtp(Guid ChallengeId, string Code);
-public sealed record OtpChallenge(Guid ChallengeId, DateTimeOffset ExpiresAt);
+public sealed record OtpChallenge(Guid ChallengeId, DateTimeOffset ExpiresAt, int RetryAfterSeconds = 60);
 public sealed record AuthenticatedUser(Guid Id, string Email, string DisplayName);
 public sealed record AuthSession(string AccessToken, DateTimeOffset ExpiresAt, AuthenticatedUser User, string RefreshToken, Guid SessionId);
 public sealed record OtpDelivery(Guid ChallengeId, string ProtectedContent, DateTimeOffset ExpiresAt);

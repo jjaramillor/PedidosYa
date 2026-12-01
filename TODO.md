@@ -1,6 +1,6 @@
 # TODO del MVP
 
-Control de trabajo actualizado el 24 de noviembre de 2026. Fuente de alcance: las 44 funcionalidades con Entrega = MVP de la sección 7 del documento original, incluyendo las tres «Debería».
+Control de trabajo actualizado el 1 de diciembre de 2026. Fuente de alcance: las 44 funcionalidades con Entrega = MVP de la sección 7 del documento original, incluyendo las tres «Debería».
 
 Una casilla marcada significa que la tarea concreta dispone de evidencia. No equivale a aceptación de todo su dominio ni a autorización de producción. Las funcionalidades de la última sección se marcan únicamente cuando su aceptación integral está documentada.
 
@@ -56,6 +56,11 @@ Los responsables indican la función requerida; todavía no se han asignado pers
 - [x] UX-03 Separar Administración en Pedidos, Participantes, Soporte, Finanzas, Configuración y Auditoría, filtradas por permisos; navegación comprobada por interfaz y prueba de permisos aprobada. [Evidencia](docs/mvp/validacion-local.md#administración-por-áreas).
 - [x] UX-05 Aplicar base visual minimalista en Flutter y separar navegación de cliente (Explorar/Carrito/Pedidos) y repartidor (Entregas/Ganancias/Perfil); análisis y 20 pruebas aprobadas, APK instalado y navegación revisada en el emulador. [Evidencia](docs/mvp/validacion-local.md#presentación-minimalista-en-la-app-flutter).
 - [ ] UX-04 Incorporar fotografías propias de los comercios, revisar accesibilidad integral y validar con usuarios del piloto.
+- [x] UX-06 Reenvío OTP explícito con espera por correo y cambio de correo sin reenvío automático (ID-001). [Validación](docs/mvp/acceso-cuenta-direcciones.md).
+- [x] UX-07 Recuperación de acceso y consulta/cierre individual de sesiones web (ID-002). Revocación entre dispositivos comprobada por HTTP. [Validación](docs/mvp/acceso-cuenta-direcciones.md).
+- [x] UX-08 Historial y retiro de consentimiento obligatorio con confirmación, desactivación y cierre de sesiones; CSRF y protección del último administrador (ID-005). [Validación](docs/mvp/acceso-cuenta-direcciones.md).
+- [x] UX-09 Editar direcciones sin duplicar identificador, cancelar y aislar por propietario; auditoría solo de eliminaciones efectivas (CLI-001). [Validación](docs/mvp/acceso-cuenta-direcciones.md).
+- [x] UX-10 Cobertura explícita sin resultados obsoletos, rangos y pruebas PostGIS de bordes/huecos/superposición (CLI-002). [Validación](docs/mvp/acceso-cuenta-direcciones.md).
 
 ## F2 Finanzas y compensaciones
 
