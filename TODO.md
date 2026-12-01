@@ -77,7 +77,7 @@ Los responsables indican la función requerida; todavía no se han asignado pers
 
 - [x] F3-01 Consolidar revisión de límites y diferencias. [Revisión](docs/mvp/revision-alcance.md).
 - [ ] F3-02 Decidir canal operativo del restaurante para tablet/móvil y verificar la solución acordada.
-- [ ] F3-03 Resolver compatibilidad de vehículo/capacidad y preparación en asignación frente a RN-008.
+- [x] F3-03 Implementar política por sucursal de vehículos, unidades, radio y plazo de oferta; una entrega activa, reserva pendiente, ranking por preparación y revalidación automática/manual. Capacidad física y parámetros del piloto no se infieren. [Criterios, pruebas y límites](docs/mvp/asignacion-vehiculo-preparacion.md).
 - [ ] F3-04 Definir GPS con pantalla bloqueada/segundo plano y verificar privacidad y retención.
 - [ ] F3-05 Precisar notificaciones del lanzamiento: correo, push y/o SMS, y aceptarlas en los canales elegidos.
 - [x] F3-06 Mostrar restaurante, distancias aproximadas, ganancia y efectivo por cobrar antes de aceptar; sin dirección del cliente. API y Flutter verificados, APK instalado y oferta revisada en emulador. [Evidencia](docs/mvp/validacion-local.md#ofertas-informadas-en-android).

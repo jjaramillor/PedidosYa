@@ -19,7 +19,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Delivery.Tests;
 
-public sealed class MvpIntegrationTests(IntegrationFixture fixture):IClassFixture<IntegrationFixture>
+public sealed partial class MvpIntegrationTests(IntegrationFixture fixture):IClassFixture<IntegrationFixture>
 {
     private static readonly CancellationToken Ct=CancellationToken.None;
     private T Service<T>() where T:notnull=>fixture.Factory.Services.GetRequiredService<T>();

@@ -2,6 +2,8 @@
 
 Fecha de revisión: 19 de noviembre de 2026.
 
+Actualización del 1 de diciembre de 2026: la diferencia de asignación de F3-03 dispone ahora de [política configurable, criterios y pruebas](asignacion-vehiculo-preparacion.md). La capacidad operativa es una entrega activa y límites opcionales de unidades; no se infieren peso/volumen ni parámetros de producción. La revisión siguiente conserva el contexto de su fecha original.
+
 ## Línea base
 
 Fuentes: secciones 6–9 de `Alcance_funcional_plataforma_delivery.docx`, matriz preservada en `matriz-original.json` y documento de arquitectura. Los documentos originales se conservan intactos. Esta revisión no cambia el alcance aprobado ni equivale a una nueva certificación del código.

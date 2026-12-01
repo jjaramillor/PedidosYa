@@ -6,6 +6,8 @@ La copia exacta de la matriz y el SHA-256 de la fuente están en [matriz-origina
 
 ## Implementación
 
+Asignación actualizada el 1 de diciembre de 2026: [vehículos, capacidad operativa y preparación](asignacion-vehiculo-preparacion.md), con configuración por sucursal, reserva de ofertas y validación al aceptar/reasignar. Los límites físicos y parámetros de operación requieren ajuste para el piloto.
+
 Afiliación del repartidor validada desde Android y Administración el 1 de diciembre de 2026: [alta, imagen, aprobación, suspensión y reactivación](afiliacion-repartidor.md). La comprobación final del PDF sigue pendiente y se distingue de la revisión de imagen completada.
 
 Avance del 1 de diciembre de 2026: [cinco mejoras de acceso, cuenta y direcciones](acceso-cuenta-direcciones.md), con espera OTP, recuperación/sesiones, retiro de consentimientos, edición de direcciones y cobertura explícita. La aceptación integral de esas funcionalidades sigue abierta en el TODO.

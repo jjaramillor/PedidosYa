@@ -108,7 +108,7 @@ public sealed class IntegrationFixture : IAsyncLifetime
         await using var commerce = Source.CreateCommand("""
             TRUNCATE customers.addresses,customers.ratings,merchants.businesses,merchants.branches,merchants.members,merchants.products,merchants.stock_operations,
               pricing.carts,pricing.quotes,pricing.coupons,pricing.coupon_uses,orders.orders,orders.operations,orders.transitions,
-              payments.payments,payments.refunds,payments.operations,payments.reconciliations,dispatch.couriers,dispatch.offers,
+              payments.payments,payments.refunds,payments.operations,payments.reconciliations,dispatch.couriers,dispatch.offers,dispatch.branch_policies,
               deliveries.deliveries,deliveries.locations,deliveries.operations,ledger.vouchers,ledger.lines,ledger.deliveries,ledger.settlements,ledger.settlement_lines,
               support.cases,support.notes,support.evidence,notifications.messages,configuration.zones,platform.documents,platform.audit CASCADE;
             UPDATE configuration.parameters SET value='true'::jsonb WHERE name='orders.enabled';

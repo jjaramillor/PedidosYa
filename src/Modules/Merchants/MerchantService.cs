@@ -87,6 +87,13 @@ public sealed class MerchantService(NpgsqlDataSource source,TimeProvider clock,I
   await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT user_id,role FROM merchants.members WHERE branch_id=@branch",("branch",branch));
   await using var reader=await query.ExecuteReaderAsync(ct);var members=new List<(Guid,string)>();while(await reader.ReadAsync(ct))members.Add((reader.GetGuid(0),reader.GetString(1)));return members.ToArray();
  }
+ public async Task<BranchReference[]> BranchReferencesAsync(CancellationToken ct)
+ {
+  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT id,name FROM merchants.branches ORDER BY name,id LIMIT 500");
+  await using var reader=await query.ExecuteReaderAsync(ct);var branches=new List<BranchReference>();
+  while(await reader.ReadAsync(ct))branches.Add(new(reader.GetGuid(0),reader.GetString(1)));
+  return branches.ToArray();
+ }
  public async Task<BranchSnapshot> BranchAsync(Guid id,CancellationToken ct)
  {
   await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT b.id,b.merchant_id,b.name,b.latitude,b.longitude,b.currency,b.minimum_order,b.active,b.paused_until,b.hours,b.preparation_minutes,m.status FROM merchants.branches b JOIN merchants.businesses m ON m.id=b.merchant_id WHERE b.id=@id",("id",id));

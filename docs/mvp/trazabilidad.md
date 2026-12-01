@@ -29,7 +29,7 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | REP-001 | Alta y documentos | Dispatch | `documents; couriers/apply; admin/couriers/{id}/decision` | Móvil y web administración |
 | REP-002 | Disponibilidad y zona | Dispatch, Configuration | `couriers/availability; coverage` | Móvil; posición reciente para ofertas |
 | REP-003 | Oferta y aceptación | Dispatch | `couriers/offers; couriers/offers/{id}/decision` | Móvil |
-| REP-004 | Asignación automática básica | Dispatch | `Eventos orders.state-changed; trabajador MvpMaintenance` | Asignación automática al candidato elegible cercano |
+| REP-004 | Asignación automática básica | Dispatch | `Eventos orders.state-changed; trabajador MvpMaintenance` | Vehículo/unidades por sucursal, reserva de oferta y ranking por retiro estimado, espera y distancia |
 | REP-005 | Navegación y llegada | Deliveries | `deliveries/{id}/actions: arrived` | Móvil y navegación externa |
 | REP-006 | PIN de retiro | Deliveries | `deliveries/{id}/actions: picked_up` | Móvil; comercio obtiene PIN por API/web |
 | REP-007 | GPS y seguimiento | Deliveries | `deliveries/{id}/location` | Móvil, solo entrega activa; web seguimiento |

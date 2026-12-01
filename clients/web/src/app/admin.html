@@ -120,6 +120,109 @@
 }
 @if (can('configuration.manage')) {
   <section class="panel" [hidden]="section() !== 'configuration'">
+    <h2>Asignación de repartidores por sucursal</h2>
+    <p>
+      Una entrega activa por repartidor. Se prioriza el retiro estimado más temprano; en empate,
+      menor espera y luego distancia. Los tiempos usan distancia aproximada, sin tráfico.
+    </p>
+    <button class="secondary" [disabled]="busy()" (click)="run(loadDispatchBranches.bind(this))">
+      Consultar sucursales para reparto
+    </button>
+    @if (dispatchBranches().length) {
+      <label
+        >Sucursal para asignación<select
+          [(ngModel)]="dispatchBranchId"
+          [disabled]="busy()"
+          (ngModelChange)="dispatchPolicyBranchId = ''"
+        >
+          @for (branch of dispatchBranches(); track branch.id) {
+            <option [value]="branch.id">{{ branch.name }}</option>
+          }
+        </select></label
+      >
+      <button
+        class="secondary"
+        [disabled]="busy() || !dispatchBranchId"
+        (click)="run(loadDispatchPolicy.bind(this))"
+      >
+        Cargar política de asignación
+      </button>
+      @if (dispatchPolicyBranchId === dispatchBranchId) {
+        <form (ngSubmit)="run(saveDispatchPolicy.bind(this))">
+          <fieldset [disabled]="busy()" class="account-fields">
+            <legend>Vehículos y límites admitidos</legend>
+            <label
+              >Plazo de oferta al repartidor (segundos)<input
+                name="dispatchOfferSeconds"
+                type="number"
+                min="30"
+                max="3600"
+                step="1"
+                required
+                [(ngModel)]="dispatchOfferSeconds"
+            /></label>
+            <label
+              >Radio máximo de recogida (km)<input
+                name="dispatchRadius"
+                type="number"
+                min="0.1"
+                max="100"
+                step="0.1"
+                required
+                [(ngModel)]="dispatchPickupKilometers"
+            /></label>
+            <p>
+              El límite cuenta unidades de producto del pedido; vacío significa sin límite por
+              unidades. No representa kilos ni volumen. La velocidad es una estimación operativa
+              configurable.
+            </p>
+            <div class="grid">
+              @for (rule of dispatchVehicles; track rule.vehicle) {
+                <div class="panel">
+                  <label class="check"
+                    ><input
+                      [name]="'dispatchVehicle-' + rule.vehicle"
+                      type="checkbox"
+                      [(ngModel)]="rule.enabled"
+                    />{{ rule.label }}</label
+                  >
+                  @if (rule.enabled) {
+                    <label
+                      >Máximo de unidades · {{ rule.label
+                      }}<input
+                        [name]="'dispatchUnits-' + rule.vehicle"
+                        type="number"
+                        min="1"
+                        max="10000"
+                        step="1"
+                        [(ngModel)]="rule.maximumOrderUnits"
+                    /></label>
+                    <label
+                      >Velocidad estimada (km/h) · {{ rule.label
+                      }}<input
+                        [name]="'dispatchSpeed-' + rule.vehicle"
+                        type="number"
+                        min="1"
+                        max="130"
+                        step="0.1"
+                        required
+                        [(ngModel)]="rule.speedKilometersPerHour"
+                    /></label>
+                  }
+                </div>
+              }
+            </div>
+            <p>
+              Los cambios se vuelven a validar al aceptar ofertas y al reasignar. Las entregas ya
+              asignadas conservan su repartidor.
+            </p>
+            <button [disabled]="busy()">Guardar política de asignación</button>
+          </fieldset>
+        </form>
+      }
+    }
+  </section>
+  <section class="panel" [hidden]="section() !== 'configuration'">
     <h2>Zonas, tarifas y comisiones</h2>
     @for (item of zones(); track item.id) {
       <button class="secondary" (click)="editZone(item)">{{ item.configuration.name }}</button>

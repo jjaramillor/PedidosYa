@@ -55,6 +55,8 @@ public sealed class ArchitectureTests
             Assert.NotNull(stream);Assert.True(stream.Length>0);
         }
         Assert.Contains("Delivery.Modules.Payments.Infrastructure.002.sql",System.Reflection.Assembly.Load("Delivery.Modules.Payments").GetManifestResourceNames());
+        Assert.Contains("Delivery.Modules.Dispatch.Infrastructure.002.sql",System.Reflection.Assembly.Load("Delivery.Modules.Dispatch").GetManifestResourceNames());
+        Assert.Contains("Delivery.Modules.Orders.Infrastructure.002.sql",System.Reflection.Assembly.Load("Delivery.Modules.Orders").GetManifestResourceNames());
     }
 }
 

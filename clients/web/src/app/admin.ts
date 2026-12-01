@@ -12,6 +12,74 @@ import { visibleAdminSections, canDeleteCustomRole, AdminRole } from './admin-se
   styleUrl: './app.css',
 })
 export class AdminWorkspace implements OnInit, OnDestroy {
+  dispatchBranches = signal<{ id: string; name: string }[]>([]);
+  dispatchBranchId = '';
+  dispatchPolicyBranchId = '';
+  dispatchPickupKilometers = 20;
+  dispatchOfferSeconds = 60;
+  dispatchVehicles = [
+    {
+      vehicle: 'bicycle',
+      label: 'Bicicleta',
+      enabled: true,
+      maximumOrderUnits: null as number | null,
+      speedKilometersPerHour: 20,
+    },
+    {
+      vehicle: 'motorbike',
+      label: 'Moto',
+      enabled: true,
+      maximumOrderUnits: null as number | null,
+      speedKilometersPerHour: 20,
+    },
+    {
+      vehicle: 'car',
+      label: 'Auto',
+      enabled: true,
+      maximumOrderUnits: null as number | null,
+      speedKilometersPerHour: 20,
+    },
+  ];
+  async loadDispatchBranches() {
+    this.dispatchBranches.set(await this.api.call('/admin/dispatch/branches'));
+    this.dispatchBranchId ||= this.dispatchBranches()[0]?.id || '';
+    if (this.dispatchBranchId) await this.loadDispatchPolicy();
+  }
+  async loadDispatchPolicy() {
+    this.dispatchPolicyBranchId = '';
+    if (!this.dispatchBranchId) throw new Error('Selecciona una sucursal.');
+    const policy = await this.api.call(
+      '/admin/branches/' + this.dispatchBranchId + '/dispatch-policy',
+    );
+    this.dispatchPickupKilometers = policy.maximumPickupKilometers;
+    this.dispatchOfferSeconds = policy.offerSeconds;
+    for (const vehicle of this.dispatchVehicles) {
+      const rule = policy.vehicles.find((rule: any) => rule.vehicle === vehicle.vehicle);
+      vehicle.enabled = !!rule;
+      vehicle.maximumOrderUnits = rule?.maximumOrderUnits ?? null;
+      vehicle.speedKilometersPerHour = rule?.speedKilometersPerHour ?? 20;
+    }
+    this.dispatchPolicyBranchId = this.dispatchBranchId;
+  }
+  async saveDispatchPolicy() {
+    if (!this.dispatchBranchId || this.dispatchPolicyBranchId !== this.dispatchBranchId)
+      throw new Error('Carga la política de la sucursal seleccionada antes de guardar.');
+    await this.api.call('/admin/branches/' + this.dispatchBranchId + '/dispatch-policy', 'PUT', {
+      reason: this.requiredReason(),
+      policy: {
+        maximumPickupKilometers: this.dispatchPickupKilometers,
+        offerSeconds: this.dispatchOfferSeconds,
+        vehicles: this.dispatchVehicles
+          .filter((vehicle) => vehicle.enabled)
+          .map(({ vehicle, maximumOrderUnits, speedKilometersPerHour }) => ({
+            vehicle,
+            maximumOrderUnits,
+            speedKilometersPerHour,
+          })),
+      },
+    });
+    this.notice.set('Política de asignación guardada para esta sucursal.');
+  }
   section = signal('orders');
   sections() {
     return visibleAdminSections(this.permissions());

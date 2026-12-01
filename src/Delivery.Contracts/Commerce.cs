@@ -6,6 +6,7 @@ public sealed record Coordinate(double Latitude,double Longitude)
 public sealed record AddressSnapshot(Guid Id,string Label,string Street,string Reference,Coordinate Location);
 public sealed record CoverageSnapshot(Guid ZoneId,string Name,long DeliveryBase,long PerKilometer,long ServiceFee,int CommissionBasisPoints,long CourierBase,int AcceptanceSeconds,bool CashEnabled);
 public sealed record BranchSnapshot(Guid Id,Guid MerchantId,string Name,Coordinate Location,string Currency,long MinimumOrder,bool Open,int PreparationMinutes);
+public sealed record BranchReference(Guid Id,string Name);
 public sealed record ModifierSnapshot(Guid Id,string Name,long Price,string Group="extras",int MinimumSelections=0,int MaximumSelections=99);
 public sealed record ProductSnapshot(Guid Id,Guid BranchId,string Name,string Category,string Description,string? ImageUrl,string[] Allergens,long Price,int Stock,bool Available,ModifierSnapshot[] Modifiers);
 public sealed record BasketLine(Guid ProductId,int Quantity,Guid[] ModifierIds);
@@ -20,6 +21,7 @@ public interface ICoverageDirectory
 }
 public interface IMerchantDirectory
 {
+    Task<BranchReference[]> BranchReferencesAsync(CancellationToken ct);
     Task<bool> OwnsBusinessAsync(Guid actor,Guid merchant,CancellationToken ct);
     Task<Guid[]> OperatorsAsync(Guid branch,CancellationToken ct);
     Task<BranchSnapshot> BranchAsync(Guid branch,CancellationToken ct);
@@ -35,7 +37,10 @@ public interface IPricingDirectory
     Task<QuoteSnapshot> ConfirmAsync(Guid customer,Guid quote,Guid operation,CancellationToken ct);
     Task ReleaseCouponAsync(Guid operation,CancellationToken ct);
 }
-public sealed record OrderView(Guid Id,Guid CustomerId,Guid BranchId,string State,QuoteSnapshot Quote,DateTimeOffset CreatedAt,string Method="card");
+public sealed record OrderView(Guid Id,Guid CustomerId,Guid BranchId,string State,QuoteSnapshot Quote,DateTimeOffset CreatedAt,string Method="card")
+{
+    public DateTimeOffset? AcceptedAt {get;init;}
+}
 public interface IOrderDirectory
 {
     Task<OrderView> GetAsync(Guid order,CancellationToken ct);

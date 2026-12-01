@@ -12,9 +12,30 @@ public sealed record OfferInfo(Guid Id,Guid OrderId,Guid CourierId,string State,
 {
  public OfferPreview? Preview {get;init;}
 }
-public sealed class DispatchService(NpgsqlDataSource source,IOrderDirectory orders,IMerchantDirectory merchants,ICoverageDirectory coverage,IIdentityDirectory identities):ICourierDirectory,IDispatchDirectory,IModuleMigration
+public sealed class DispatchService(NpgsqlDataSource source,IOrderDirectory orders,IMerchantDirectory merchants,ICoverageDirectory coverage,IIdentityDirectory identities,TimeProvider clock):ICourierDirectory,IDispatchDirectory,IModuleMigration
 {
- public Task ApplyAsync(CancellationToken ct)=>MigrateAsync(source,typeof(DispatchService).Assembly,"dispatch-001","Delivery.Modules.Dispatch.Infrastructure.001.sql",ct);
+ public async Task ApplyAsync(CancellationToken ct)
+ {
+  await MigrateAsync(source,typeof(DispatchService).Assembly,"dispatch-001","Delivery.Modules.Dispatch.Infrastructure.001.sql",ct);
+  await MigrateAsync(source,typeof(DispatchService).Assembly,"dispatch-002","Delivery.Modules.Dispatch.Infrastructure.002.sql",ct);
+ }
+ public async Task<AssignmentPolicy> PolicyAsync(Caller caller,Guid branch,CancellationToken ct)
+ {
+  caller.RequirePermission("configuration.manage");await merchants.BranchAsync(branch,ct);return await ReadPolicyAsync(branch,ct);
+ }
+ private async Task<AssignmentPolicy> ReadPolicyAsync(Guid branch,CancellationToken ct)
+ {
+  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT policy FROM dispatch.branch_policies WHERE branch_id=@branch",("branch",branch));
+  return await query.ExecuteScalarAsync(ct) is string json?Decode<AssignmentPolicy>(json):AssignmentPolicy.Default;
+ }
+ public async Task SavePolicyAsync(Caller caller,Guid branch,SaveAssignmentPolicy request,CancellationToken ct)
+ {
+  caller.RequirePermission("configuration.manage");Guard.Require(request.Policy is not null,"invalid_assignment_policy","Indica la política de asignación.");request.Policy!.Validate();
+  var reason=Guard.Text(request.Reason,"reason",500);await merchants.BranchAsync(branch,ct);
+  await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);await GateAsync(db,tx,"dispatch.assignment",ct);
+  await ExecuteAsync(db,tx,"INSERT INTO dispatch.branch_policies(branch_id,policy) VALUES(@branch,@policy::jsonb) ON CONFLICT(branch_id) DO UPDATE SET policy=excluded.policy,updated_at=now()",ct,("branch",branch),("policy",Encode(request.Policy)));
+  await AuditAsync(db,tx,caller,"dispatch",branch,"assignment-policy.saved",reason,ct);await tx.CommitAsync(ct);
+ }
  public async Task ApplyAsync(Caller caller,CourierApplication request,CancellationToken ct)
  {
   Guard.Require(request.Vehicle is "bicycle" or "motorbike" or "car"&&request.DocumentIds is {Length:>0 and <=10}&&request.DocumentIds.All(id=>Guid.TryParse(id,out _)),"invalid_courier","Datos y documentos de repartidor inválidos.");
@@ -50,6 +71,7 @@ public sealed class DispatchService(NpgsqlDataSource source,IOrderDirectory orde
  {
   caller.RequirePermission("participants.manage");Guard.Require(request.Status is "approved" or "rejected" or "suspended","invalid_courier_status","Estado inválido.");var reason=Guard.Text(request.Reason,"reason",500);
   await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);
+  await GateAsync(db,tx,"dispatch.assignment",ct);
   await using var update=Command(db,tx,"UPDATE dispatch.couriers SET status=@status,available=false,decision_reason=@reason WHERE id=@id",("status",request.Status),("reason",reason),("id",courier));
   Guard.Require(await update.ExecuteNonQueryAsync(ct)==1,"courier_not_found","Repartidor inexistente.",404);
   await AuditAsync(db,tx,caller,"dispatch",courier,"courier.validated",reason,ct);await tx.CommitAsync(ct);
@@ -64,12 +86,14 @@ public sealed class DispatchService(NpgsqlDataSource source,IOrderDirectory orde
   Guard.Require(request.Location is not null&&request.Location.IsValid,"invalid_location","Ubicación inválida.");
   var zone=await coverage.LocateAsync(request.Location!,ct);Guard.Require(zone.ZoneId==request.ZoneId,"invalid_zone","La ubicación no pertenece a la zona.");
   Guard.Require(await ApprovedAsync(caller.Id,ct),"courier_not_approved","Repartidor no aprobado.",403);
-  await using var db=await source.OpenConnectionAsync(ct);
-  await ExecuteAsync(db,null,"UPDATE dispatch.couriers SET available=@available,zone_id=@zone,latitude=@lat,longitude=@lon,located_at=now() WHERE id=@id AND status='approved'",ct,("available",request.Available),("zone",request.ZoneId),("lat",request.Location!.Latitude),("lon",request.Location.Longitude),("id",caller.Id));
+  await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);await GateAsync(db,tx,"dispatch.assignment",ct);
+  await using var update=Command(db,tx,"UPDATE dispatch.couriers SET available=@available,zone_id=@zone,latitude=@lat,longitude=@lon,located_at=now() WHERE id=@id AND status='approved'",("available",request.Available),("zone",request.ZoneId),("lat",request.Location!.Latitude),("lon",request.Location.Longitude),("id",caller.Id));
+  Guard.Require(await update.ExecuteNonQueryAsync(ct)==1,"courier_not_approved","Repartidor no aprobado.",403);await tx.CommitAsync(ct);
  }
- public async Task<CourierCandidate[]> CandidatesAsync(Guid zone,CancellationToken ct)
+ public Task<CourierCandidate[]> CandidatesAsync(Guid zone,CancellationToken ct)=>ReadCandidatesAsync(zone,Guid.Empty,ct);
+ private async Task<CourierCandidate[]> ReadCandidatesAsync(Guid zone,Guid ignoredOrder,CancellationToken ct)
  {
-  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT c.id,c.latitude,c.longitude,c.vehicle FROM dispatch.couriers c WHERE c.status='approved' AND c.available AND c.zone_id=@zone AND c.located_at>now()-interval '2 minutes' AND NOT EXISTS(SELECT 1 FROM dispatch.offers o WHERE o.courier_id=c.id AND o.state='accepted')",("zone",zone));
+  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT c.id,c.latitude,c.longitude,c.vehicle FROM dispatch.couriers c WHERE c.status='approved' AND c.available AND c.zone_id=@zone AND c.located_at>now()-interval '2 minutes' AND NOT EXISTS(SELECT 1 FROM dispatch.offers o WHERE o.courier_id=c.id AND o.order_id<>@ignored AND (o.state='accepted' OR (o.state='pending' AND o.expires_at>now())))",("zone",zone),("ignored",ignoredOrder));
   var result=new List<CourierCandidate>();
   await using(var reader=await query.ExecuteReaderAsync(ct))while(await reader.ReadAsync(ct))result.Add(new(reader.GetGuid(0),new(reader.GetDouble(1),reader.GetDouble(2)),reader.GetString(3),1));
   await db.CloseAsync();
@@ -78,20 +102,20 @@ public sealed class DispatchService(NpgsqlDataSource source,IOrderDirectory orde
  }
  public async Task OfferAsync(Guid order,CancellationToken ct)
  {
-  var item=await orders.GetAsync(order,ct);if(item.State is not ("accepted" or "preparing" or "ready"))return;
-  var branch=await merchants.BranchAsync(item.BranchId,ct);var zone=await coverage.LocateAsync(branch.Location,ct);
   await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);await GateAsync(db,tx,"dispatch.assignment",ct);
+  var item=await orders.GetAsync(order,ct);if(item.State is not ("accepted" or "preparing" or "ready"))return;
+  var branch=item.Quote.Branch;var zone=await coverage.LocateAsync(branch.Location,ct);var policy=await ReadPolicyAsync(item.BranchId,ct);
   await ExecuteAsync(db,tx,"UPDATE dispatch.offers SET state='expired' WHERE order_id=@id AND state='pending' AND expires_at<=now()",ct,("id",order));
   await using(var active=Command(db,tx,"SELECT EXISTS(SELECT 1 FROM dispatch.offers WHERE order_id=@id AND state IN('pending','accepted'))",("id",order)))if(await active.ExecuteScalarAsync(ct) is true)return;
   var candidates=await CandidatesAsync(zone.ZoneId,ct);
   var rejected=new HashSet<Guid>();
   await using(var query=Command(db,tx,"SELECT courier_id FROM dispatch.offers WHERE order_id=@id AND state IN('rejected','expired')",("id",order)))
   await using(var reader=await query.ExecuteReaderAsync(ct))while(await reader.ReadAsync(ct))rejected.Add(reader.GetGuid(0));
-  var courier=candidates.Where(c=>!rejected.Contains(c.Id)&&Geo.Kilometers(c.Location,branch.Location)<=20).OrderBy(c=>Geo.Kilometers(c.Location,branch.Location)).ThenBy(c=>c.Id).FirstOrDefault();
+  var courier=policy.Rank(candidates.Where(c=>!rejected.Contains(c.Id)),item,clock.GetUtcNow()).FirstOrDefault();
   if(courier is null){await tx.CommitAsync(ct);return;}
   var offer=Guid.CreateVersion7();
-  await ExecuteAsync(db,tx,"INSERT INTO dispatch.offers(id,order_id,courier_id,state,expires_at) VALUES (@id,@order,@courier,'pending',now()+interval '60 seconds')",ct,("id",offer),("order",order),("courier",courier.Id));
-  await AuditAsync(db,tx,new(Guid.Empty,false,order.ToString()),"dispatch",order,"delivery.offered","nearest eligible courier",ct);await tx.CommitAsync(ct);
+  await ExecuteAsync(db,tx,"INSERT INTO dispatch.offers(id,order_id,courier_id,state,expires_at) VALUES (@id,@order,@courier,'pending',now()+@seconds*interval '1 second')",ct,("id",offer),("order",order),("courier",courier.CourierId),("seconds",policy.OfferSeconds));
+  await AuditAsync(db,tx,new(Guid.Empty,false,order.ToString()),"dispatch",order,"delivery.offered","eligible vehicle and capacity; estimated pickup then waiting and distance",ct);await tx.CommitAsync(ct);
  }
  public async Task<OfferInfo[]> OffersAsync(Caller caller,CancellationToken ct)
  {
@@ -131,6 +155,9 @@ public sealed class DispatchService(NpgsqlDataSource source,IOrderDirectory orde
   {
    await using var busy=Command(db,tx,"SELECT EXISTS(SELECT 1 FROM dispatch.offers WHERE courier_id=@user AND state='accepted')",("user",caller.Id));
    Guard.Require(await busy.ExecuteScalarAsync(ct) is not true,"courier_busy","Ya tienes una entrega activa.",409);
+   var zone=await coverage.LocateAsync(current.Quote.Branch.Location,ct);var policy=await ReadPolicyAsync(current.BranchId,ct);
+   var candidate=(await ReadCandidatesAsync(zone.ZoneId,order,ct)).SingleOrDefault(candidate=>candidate.Id==caller.Id);
+   Guard.Require(candidate is not null&&policy.Evaluate(candidate,current,clock.GetUtcNow()) is not null,"courier_ineligible","Ya no cumples disponibilidad, ubicación, vehículo o capacidad para este pedido.",409);
   }
   await ExecuteAsync(db,tx,"UPDATE dispatch.offers SET state=@state WHERE id=@id",ct,("state",accept?"accepted":"rejected"),("id",offer));
   if(accept)await Outbox.EnqueueAsync(db,tx,"dispatch.assigned.v1",new{OrderId=order,CourierId=caller.Id},caller.Correlation,ct);
@@ -154,9 +181,11 @@ public sealed class DispatchService(NpgsqlDataSource source,IOrderDirectory orde
   await using var session=await SessionGateAsync(source,"fulfillment:"+order,ct);
   Guard.Require(await deliveries.CanReassignAsync(order,ct),"delivery_already_picked","Una entrega recogida no puede reasignarse.",409);
   var item=await orders.GetAsync(order,ct);Guard.Require(item.State is "accepted" or "preparing" or "ready","order_not_assignable","Pedido no asignable.",409);
-  var zone=await coverage.LocateAsync(item.Quote.Branch.Location,ct);Guard.Require((await CandidatesAsync(zone.ZoneId,ct)).Any(c=>c.Id==courier),"courier_ineligible","Repartidor no elegible.",409);
   await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);await GateAsync(db,tx,"dispatch.assignment",ct);
-  await using(var busy=Command(db,tx,"SELECT EXISTS(SELECT 1 FROM dispatch.offers WHERE courier_id=@id AND state='accepted')",("id",courier)))Guard.Require(await busy.ExecuteScalarAsync(ct) is not true,"courier_busy","Repartidor ocupado.",409);
+  await using(var assigned=Command(db,tx,"SELECT EXISTS(SELECT 1 FROM dispatch.offers WHERE order_id=@order AND courier_id=@courier AND state='accepted')",("order",order),("courier",courier)))if(await assigned.ExecuteScalarAsync(ct) is true)return;
+  var zone=await coverage.LocateAsync(item.Quote.Branch.Location,ct);var policy=await ReadPolicyAsync(item.BranchId,ct);
+  var candidate=(await ReadCandidatesAsync(zone.ZoneId,order,ct)).SingleOrDefault(candidate=>candidate.Id==courier);
+  Guard.Require(candidate is not null&&policy.Evaluate(candidate,item,clock.GetUtcNow()) is not null,"courier_ineligible","Repartidor no elegible por disponibilidad, zona, vehículo, radio o capacidad.",409);
   await ExecuteAsync(db,tx,"UPDATE dispatch.offers SET state='cancelled' WHERE order_id=@id AND state IN('pending','accepted')",ct,("id",order));
   await ExecuteAsync(db,tx,"INSERT INTO dispatch.offers(id,order_id,courier_id,state,expires_at) VALUES (@id,@order,@courier,'accepted',now())",ct,("id",Guid.CreateVersion7()),("order",order),("courier",courier));
   await Outbox.EnqueueAsync(db,tx,"dispatch.assigned.v1",new{OrderId=order,CourierId=courier},caller.Correlation,ct);await AuditAsync(db,tx,caller,"dispatch",order,"courier.reassigned",reason,ct);await tx.CommitAsync(ct);

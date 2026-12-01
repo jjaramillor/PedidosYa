@@ -11,7 +11,11 @@ public sealed record OrderAction(Guid OperationId,string State,string Reason);
 public sealed class OrderService(NpgsqlDataSource source,IPricingDirectory pricing,IMerchantDirectory merchants,IPaymentDirectory payments,ICoverageDirectory coverage,IDataProtectionProvider protection):IOrderDirectory,IModuleMigration
 {
  private readonly IDataProtector protector=protection.CreateProtector("Delivery.Orders.PaymentToken.v1");
- public Task ApplyAsync(CancellationToken ct)=>MigrateAsync(source,typeof(OrderService).Assembly,"orders-001","Delivery.Modules.Orders.Infrastructure.001.sql",ct);
+ public async Task ApplyAsync(CancellationToken ct)
+ {
+  await MigrateAsync(source,typeof(OrderService).Assembly,"orders-001","Delivery.Modules.Orders.Infrastructure.001.sql",ct);
+  await MigrateAsync(source,typeof(OrderService).Assembly,"orders-002","Delivery.Modules.Orders.Infrastructure.002.sql",ct);
+ }
  public async Task<OrderView> PlaceAsync(Caller caller,CheckoutInput request,CancellationToken ct)
  {
   Guard.Require(request.OperationId!=Guid.Empty&&request.Method is "card" or "cash"&&(request.CardToken?.Length??0)<=1000,"invalid_checkout","Confirmación inválida.");
@@ -41,9 +45,9 @@ public sealed class OrderService(NpgsqlDataSource source,IPricingDirectory prici
  }
  public async Task<OrderView> GetAsync(Guid order,CancellationToken ct)
  {
-  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT id,customer_id,branch_id,state,quote,created_at,method FROM orders.orders WHERE id=@id",("id",order));
+  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT id,customer_id,branch_id,state,quote,created_at,method,(SELECT min(occurred_at) FROM orders.transitions WHERE order_id=o.id AND to_state='accepted') FROM orders.orders o WHERE id=@id",("id",order));
   await using var reader=await query.ExecuteReaderAsync(ct);if(!await reader.ReadAsync(ct))throw new ApiException(404,"order_not_found","Pedido inexistente.");
-  return new(reader.GetGuid(0),reader.GetGuid(1),reader.GetGuid(2),reader.GetString(3),Decode<QuoteSnapshot>(reader.GetString(4)),new(reader.GetDateTime(5)),reader.GetString(6));
+  return new(reader.GetGuid(0),reader.GetGuid(1),reader.GetGuid(2),reader.GetString(3),Decode<QuoteSnapshot>(reader.GetString(4)),new(reader.GetDateTime(5)),reader.GetString(6)){AcceptedAt=reader.IsDBNull(7)?null:new DateTimeOffset(reader.GetDateTime(7))};
  }
  public async Task<bool> CanReadAsync(Caller caller,Guid order,CancellationToken ct)
  {
