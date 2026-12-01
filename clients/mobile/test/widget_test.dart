@@ -251,6 +251,29 @@ void main() {
     expect(find.text('Solicitud enviada a soporte'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets(
+      'Courier profile persists review state and hides repeat applications',
+      (tester) async {
+    final api = ProfileCourierApi();
+    await tester.pumpWidget(MaterialApp(home: CourierHome(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Perfil'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aprobado para repartir'), findsOneWidget);
+    expect(find.text('Solicitud de alta'), findsNothing);
+    api.status = 'suspended';
+    await tester.tap(find.text('Actualizar estado de afiliación'));
+    await tester.pumpAndSettle();
+    expect(find.text('Afiliación suspendida'), findsOneWidget);
+    expect(find.text('Revisión de documentos QA'), findsOneWidget);
+    expect(find.text('Solicitud de alta'), findsNothing);
+    api.status = 'rejected';
+    await tester.tap(find.text('Actualizar estado de afiliación'));
+    await tester.pumpAndSettle();
+    expect(find.text('Solicitud rechazada'), findsOneWidget);
+    expect(find.text('Solicitud de alta'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 }
 
 class CourierApi extends DeliveryApi {
@@ -282,6 +305,7 @@ class CourierApi extends DeliveryApi {
     }
     return switch (path) {
       '/couriers/offers' => <dynamic>[],
+      '/couriers/profile' => {'profile': null},
       '/couriers/deliveries' => ['order-1'],
       '/orders/order-1' => {
           'id': 'order-1',
@@ -346,6 +370,26 @@ class RevokedCourierApi extends CourierApi {
   Future<dynamic> call(String path,
       {String method = 'GET', Object? body, bool retry = true}) async {
     if (revoked) throw DeliveryApiException(401, 'Ingresa de nuevo con OTP.');
+    return super.call(path, method: method, body: body, retry: retry);
+  }
+}
+
+class ProfileCourierApi extends CourierApi {
+  String status = 'approved';
+  @override
+  Future<dynamic> call(String path,
+      {String method = 'GET', Object? body, bool retry = true}) async {
+    if (path == '/couriers/profile') {
+      return {
+        'profile': {
+          'status': status,
+          'available': false,
+          'documentIds': ['doc-qa'],
+          'decisionReason': 'Revisión de documentos QA'
+        }
+      };
+    }
+    if (path == '/couriers/deliveries') return <dynamic>[];
     return super.call(path, method: method, body: body, retry: retry);
   }
 }

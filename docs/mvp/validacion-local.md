@@ -1,5 +1,7 @@
 # Hito: validación local integrada
 
+Afiliación Android del 1 de diciembre de 2026: [recorrido y evidencias](afiliacion-repartidor.md). Perfil persistido, reintentos protegidos, revisión de imagen y decisiones administrativas consultadas desde el emulador. 42 pruebas .NET y 27 Flutter aprobadas; descarga PDF final pendiente.
+
 Avance del 1 de diciembre de 2026: [acceso, cuenta y direcciones](acceso-cuenta-direcciones.md). Cinco mejoras y recorrido web con cuenta ficticia; 79 pruebas de backend/arquitectura, 13 web y compilación Angular aprobadas. El registro enlazado distingue evidencia HTTP, web y límites del ensayo.
 
 Resultado: 74 pruebas .NET aprobadas (38 de unidad/arquitectura y 36 de integración), sin fallos ni omitidas. PostgreSQL/PostGIS y Redis reales mediante Testcontainers. Angular compila en producción.

@@ -58,6 +58,26 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
   bool supportRequested = false;
   String? supportMessage;
   String? applicationMessage;
+  Map<String, dynamic>? courierProfile;
+  String get applicationStatus =>
+      const {
+        'pending': 'Pendiente de revisión',
+        'approved': 'Aprobado para repartir',
+        'rejected': 'Solicitud rechazada',
+        'suspended': 'Afiliación suspendida'
+      }[courierProfile?['status']] ??
+      'Sin solicitud de alta';
+  bool get canApply =>
+      courierProfile == null || courierProfile!['status'] == 'rejected';
+  Future<void> loadProfile() async {
+    applicationMessage = null;
+    final result = await api.call('/couriers/profile');
+    courierProfile = result['profile'] == null
+        ? null
+        : Map<String, dynamic>.from(result['profile']);
+    available = courierProfile?['available'] == true;
+  }
+
   String vehicle = 'bicycle';
   final documents = <String>[];
   String? evidence;
@@ -79,6 +99,8 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
   Future<void> apply() async {
     await api.call('/couriers/apply',
         method: 'POST', body: {'vehicle': vehicle, 'documentIds': documents});
+    documents.clear();
+    await loadProfile();
     applicationMessage = 'Solicitud enviada al equipo de operación.';
   }
 
@@ -164,6 +186,8 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
           supportRequested = false;
           supportMessage = null;
           documents.clear();
+          courierProfile = null;
+          applicationMessage = null;
           code.clear();
           destination = 0;
         }
@@ -418,6 +442,8 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                               supportRequested = false;
                               supportMessage = null;
                               documents.clear();
+                              courierProfile = null;
+                              applicationMessage = null;
                               email.clear();
                               code.clear();
                               displayName.clear();
@@ -432,10 +458,13 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
               selectedIndex: destination,
               onDestinationSelected: busy
                   ? null
-                  : (value) => setState(() {
+                  : (value) {
+                      setState(() {
                         destination = value;
                         if (scroll.hasClients) scroll.jumpTo(0);
-                      }),
+                      });
+                      if (value == 2) run(loadProfile);
+                    },
               destinations: const [
                 NavigationDestination(
                     icon: Icon(Icons.delivery_dining_outlined),
@@ -522,6 +551,16 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                       const SectionTitle('Tu perfil',
                           subtitle:
                               'Afiliación y acceso al espacio de cliente.'),
+                      Text(applicationStatus,
+                          style: Theme.of(context).textTheme.titleMedium),
+                      if (courierProfile?['decisionReason'] != null)
+                        Text(courierProfile!['decisionReason'] as String),
+                      if (courierProfile != null)
+                        Text(
+                            'Documentos enviados: ${(courierProfile!['documentIds'] as List).length}'),
+                      OutlinedButton(
+                          onPressed: busy ? null : () => run(loadProfile),
+                          child: const Text('Actualizar estado de afiliación')),
                       FilledButton(
                           onPressed: busy
                               ? null
@@ -536,38 +575,40 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                                               CustomerArea(api: api)));
                                 },
                           child: const Text('Pedir comida como cliente')),
-                      ExpansionTile(
-                          title: const Text('Solicitud de alta'),
-                          children: [
-                            DropdownButton<String>(
-                                value: vehicle,
-                                items: const [
-                                  DropdownMenuItem(
-                                      value: 'bicycle',
-                                      child: Text('Bicicleta')),
-                                  DropdownMenuItem(
-                                      value: 'motorbike', child: Text('Moto')),
-                                  DropdownMenuItem(
-                                      value: 'car', child: Text('Auto'))
-                                ],
-                                onChanged: (value) =>
-                                    setState(() => vehicle = value!)),
-                            OutlinedButton(
-                                onPressed: busy
-                                    ? null
-                                    : () => run(() async {
-                                          final id = await photograph(
-                                              ImageSource.gallery);
-                                          if (id != null) documents.add(id);
-                                        }),
-                                child: Text(
-                                    'Adjuntar documento (${documents.length})')),
-                            FilledButton(
-                                onPressed: busy || documents.isEmpty
-                                    ? null
-                                    : () => run(apply),
-                                child: const Text('Enviar solicitud'))
-                          ]),
+                      if (canApply)
+                        ExpansionTile(
+                            title: const Text('Solicitud de alta'),
+                            children: [
+                              DropdownButton<String>(
+                                  value: vehicle,
+                                  items: const [
+                                    DropdownMenuItem(
+                                        value: 'bicycle',
+                                        child: Text('Bicicleta')),
+                                    DropdownMenuItem(
+                                        value: 'motorbike',
+                                        child: Text('Moto')),
+                                    DropdownMenuItem(
+                                        value: 'car', child: Text('Auto'))
+                                  ],
+                                  onChanged: (value) =>
+                                      setState(() => vehicle = value!)),
+                              OutlinedButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => run(() async {
+                                            final id = await photograph(
+                                                ImageSource.gallery);
+                                            if (id != null) documents.add(id);
+                                          }),
+                                  child: Text(
+                                      'Adjuntar documento (${documents.length})')),
+                              FilledButton(
+                                  onPressed: busy || documents.isEmpty
+                                      ? null
+                                      : () => run(apply),
+                                  child: const Text('Enviar solicitud'))
+                            ]),
                     ],
                     if (destination == 1) ...[
                       const SectionTitle('Tus ganancias',

@@ -6,6 +6,8 @@ La copia exacta de la matriz y el SHA-256 de la fuente están en [matriz-origina
 
 ## Implementación
 
+Afiliación del repartidor validada desde Android y Administración el 1 de diciembre de 2026: [alta, imagen, aprobación, suspensión y reactivación](afiliacion-repartidor.md). La comprobación final del PDF sigue pendiente y se distingue de la revisión de imagen completada.
+
 Avance del 1 de diciembre de 2026: [cinco mejoras de acceso, cuenta y direcciones](acceso-cuenta-direcciones.md), con espera OTP, recuperación/sesiones, retiro de consentimientos, edición de direcciones y cobertura explícita. La aceptación integral de esas funcionalidades sigue abierta en el TODO.
 
 - Backend .NET 10: Identity, Customers, Configuration, Merchants, Pricing, Orders, Payments, Dispatch, Deliveries, Ledger, Support y Notifications. Los módulos acceden a sus propios esquemas y se comunican mediante Contracts; Building Blocks mantiene infraestructura compartida.

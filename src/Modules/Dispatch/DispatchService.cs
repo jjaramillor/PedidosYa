@@ -6,6 +6,7 @@ namespace Delivery.Modules.Dispatch;
 public sealed record CourierApplication(string Vehicle,string[] DocumentIds);
 public sealed record CourierAvailability(bool Available,Guid ZoneId,Coordinate Location);
 public sealed record CourierDecision(string Status,string Reason);
+public sealed record CourierProfile(Guid Id,string Vehicle,string Status,bool Available,string[] DocumentIds,string? DecisionReason);
 public sealed record OfferPreview(string RestaurantName,double? PickupKilometers,double DeliveryKilometers,long EstimatedEarnings,string Currency,string PaymentMethod,long CashToCollect);
 public sealed record OfferInfo(Guid Id,Guid OrderId,Guid CourierId,string State,DateTimeOffset ExpiresAt)
 {
@@ -17,9 +18,33 @@ public sealed class DispatchService(NpgsqlDataSource source,IOrderDirectory orde
  public async Task ApplyAsync(Caller caller,CourierApplication request,CancellationToken ct)
  {
   Guard.Require(request.Vehicle is "bicycle" or "motorbike" or "car"&&request.DocumentIds is {Length:>0 and <=10}&&request.DocumentIds.All(id=>Guid.TryParse(id,out _)),"invalid_courier","Datos y documentos de repartidor inválidos.");
+  var documents=request.DocumentIds.Select(id=>Guid.Parse(id).ToString()).Order(StringComparer.Ordinal).ToArray();
+  Guard.Require(documents.Distinct(StringComparer.Ordinal).Count()==documents.Length,"duplicate_documents","No repitas documentos en la solicitud.");
   await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);
-  await ExecuteAsync(db,tx,"INSERT INTO dispatch.couriers(id,vehicle,documents,status) VALUES (@id,@vehicle,@documents::jsonb,'pending') ON CONFLICT(id) DO NOTHING",ct,("id",caller.Id),("vehicle",request.Vehicle),("documents",Encode(request.DocumentIds)));
+  await GateAsync(db,tx,"dispatch.application:"+caller.Id,ct);
+  await using(var query=Command(db,tx,"SELECT vehicle,documents,status FROM dispatch.couriers WHERE id=@id FOR UPDATE",("id",caller.Id)))
+  {
+   await using var reader=await query.ExecuteReaderAsync(ct);
+   if(await reader.ReadAsync(ct))
+   {
+    var status=reader.GetString(2);
+    Guard.Require(status is "pending" or "rejected","courier_already_reviewed","La solicitud ya fue revisada. Contacta con soporte para modificarla.",409);
+    if(status=="pending")
+    {
+     var unchanged=reader.GetString(0)==request.Vehicle&&Decode<string[]>(reader.GetString(1)).Order(StringComparer.Ordinal).SequenceEqual(documents);
+     Guard.Require(unchanged,"application_pending","Ya tienes una solicitud pendiente. Espera la revisión antes de cambiarla.",409);
+     return;
+    }
+   }
+  }
+  await ExecuteAsync(db,tx,"INSERT INTO dispatch.couriers(id,vehicle,documents,status) VALUES (@id,@vehicle,@documents::jsonb,'pending') ON CONFLICT(id) DO UPDATE SET vehicle=excluded.vehicle,documents=excluded.documents,status='pending',available=false,decision_reason=NULL",ct,("id",caller.Id),("vehicle",request.Vehicle),("documents",Encode(documents)));
   await AuditAsync(db,tx,caller,"dispatch",caller.Id,"courier.applied","application",ct);await tx.CommitAsync(ct);
+ }
+ public async Task<CourierProfile?> ProfileAsync(Guid courier,CancellationToken ct)
+ {
+  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT id,vehicle,status,available,documents,decision_reason FROM dispatch.couriers WHERE id=@id",("id",courier));
+  await using var reader=await query.ExecuteReaderAsync(ct);
+  return await reader.ReadAsync(ct)?new(reader.GetGuid(0),reader.GetString(1),reader.GetString(2),reader.GetBoolean(3),Decode<string[]>(reader.GetString(4)),reader.IsDBNull(5)?null:reader.GetString(5)):null;
  }
  public async Task DecideAsync(Caller caller,Guid courier,CourierDecision request,CancellationToken ct)
  {
