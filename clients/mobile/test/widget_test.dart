@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:image_picker/image_picker.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -122,7 +123,7 @@ void main() {
   testWidgets(
       'A courier can open support for the selected delivery without sharing its PIN',
       (tester) async {
-    final api = CourierApi();
+    final api = CourierApi()..state = 'arrived';
     await tester.pumpWidget(MaterialApp(home: CourierHome(api: api)));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Pedido order-1'), 300);
@@ -274,6 +275,69 @@ void main() {
     expect(find.text('Solicitud de alta'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets(
+      'Gallery evidence is submitted without a PIN and terminal delivery hides its PIN field',
+      (tester) async {
+    final api = PhotoCourierApi();
+    ImageSource? chosen;
+    await tester.pumpWidget(MaterialApp(
+        home: CourierHome(
+            api: api,
+            photoProvider: (source) async {
+              chosen = source;
+              return 'own-photo-qa';
+            })));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Pedido order-1'), 250);
+    await tester.tap(find.text('Pedido order-1'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Motivo / observación'), 'Entrega QA');
+    await tester.ensureVisible(find.text('Adjuntar fotografía de entrega'));
+    await tester.tap(find.text('Adjuntar fotografía de entrega'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Elegir de la galería'));
+    await tester.pumpAndSettle();
+    expect(chosen, ImageSource.gallery);
+    expect(find.text('Fotografía adjunta'), findsOneWidget);
+    await tester.ensureVisible(find.text('Confirmar entrega'));
+    await tester.tap(find.text('Confirmar entrega'));
+    await tester.pumpAndSettle();
+    expect(api.deliveryBody['evidenceId'], 'own-photo-qa');
+    expect(api.deliveryBody['pin'], null);
+    expect(find.widgetWithText(TextField, 'Código de retiro o entrega'),
+        findsNothing);
+    expect(find.text('Adjuntar fotografía de entrega'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+      'Cancelling photo replacement keeps the previously attached evidence',
+      (tester) async {
+    var selections = 0;
+    await tester.pumpWidget(MaterialApp(
+        home: CourierHome(
+            api: PhotoCourierApi(),
+            photoProvider: (_) async =>
+                ++selections == 1 ? 'own-photo-qa' : null)));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Pedido order-1'), 250);
+    await tester.tap(find.text('Pedido order-1'));
+    await tester.pumpAndSettle();
+    for (final button in [
+      'Adjuntar fotografía de entrega',
+      'Fotografía adjunta'
+    ]) {
+      await tester.ensureVisible(find.text(button));
+      await tester.tap(find.text(button));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Elegir de la galería'));
+      await tester.pumpAndSettle();
+    }
+    expect(selections, 2);
+    expect(find.text('Fotografía adjunta'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 }
 
 class CourierApi extends DeliveryApi {
@@ -390,6 +454,21 @@ class ProfileCourierApi extends CourierApi {
       };
     }
     if (path == '/couriers/deliveries') return <dynamic>[];
+    return super.call(path, method: method, body: body, retry: retry);
+  }
+}
+
+class PhotoCourierApi extends CourierApi {
+  PhotoCourierApi() {
+    state = 'in_transit';
+  }
+  dynamic deliveryBody;
+  @override
+  Future<dynamic> call(String path,
+      {String method = 'GET', Object? body, bool retry = true}) async {
+    if (path == '/deliveries/order-1/actions' && method == 'POST') {
+      deliveryBody = body;
+    }
     return super.call(path, method: method, body: body, retry: retry);
   }
 }

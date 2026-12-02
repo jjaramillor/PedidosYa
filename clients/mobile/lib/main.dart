@@ -19,10 +19,16 @@ class DeliveryApp extends StatelessWidget {
 }
 
 class CourierHome extends StatefulWidget {
-  const CourierHome({super.key, this.api, this.now, this.positionProvider});
+  const CourierHome(
+      {super.key,
+      this.api,
+      this.now,
+      this.positionProvider,
+      this.photoProvider});
   final DeliveryApi? api;
   final DateTime Function()? now;
   final Future<Position> Function()? positionProvider;
+  final Future<String?> Function(ImageSource)? photoProvider;
   @override
   State<CourierHome> createState() => _CourierHomeState();
 }
@@ -84,6 +90,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
   dynamic earnings;
   String? userId;
   Future<String?> photograph(ImageSource source) async {
+    if (widget.photoProvider != null) return widget.photoProvider!(source);
     final image = await ImagePicker()
         .pickImage(source: source, maxWidth: 1600, imageQuality: 85);
     if (image == null) return null;
@@ -94,6 +101,28 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
         bytes[2] == 78 &&
         bytes[3] == 71;
     return api.upload(image.name, bytes, png ? 'image/png' : 'image/jpeg');
+  }
+
+  Future<void> attachDeliveryPhoto() async {
+    final source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        builder: (sheet) => SafeArea(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                ListTile(
+                    leading: const Icon(Icons.camera_alt_outlined),
+                    title: const Text('Tomar fotografía'),
+                    onTap: () => Navigator.pop(sheet, ImageSource.camera)),
+                ListTile(
+                    leading: const Icon(Icons.photo_library_outlined),
+                    title: const Text('Elegir de la galería'),
+                    onTap: () => Navigator.pop(sheet, ImageSource.gallery)),
+              ]),
+            ));
+    if (source == null || !mounted) return;
+    await run(() async {
+      final uploaded = await photograph(source);
+      if (uploaded != null) evidence = uploaded;
+    });
   }
 
   Future<void> apply() async {
@@ -746,21 +775,18 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                         controller: reason,
                         decoration: const InputDecoration(
                             labelText: 'Motivo / observación')),
-                    TextField(
-                        controller: pin,
-                        decoration: const InputDecoration(
-                            labelText: 'Código de retiro o entrega'),
-                        keyboardType: TextInputType.number,
-                        maxLength: 6),
+                    if (['arrived', 'in_transit', 'incident']
+                        .contains(fulfillment!['state']))
+                      TextField(
+                          controller: pin,
+                          decoration: const InputDecoration(
+                              labelText: 'Código de retiro o entrega'),
+                          keyboardType: TextInputType.number,
+                          maxLength: 6),
                     if (['in_transit', 'incident']
                         .contains(fulfillment!['state']))
                       OutlinedButton(
-                          onPressed: busy
-                              ? null
-                              : () => run(() async {
-                                    evidence =
-                                        await photograph(ImageSource.camera);
-                                  }),
+                          onPressed: busy ? null : attachDeliveryPhoto,
                           child: Text(evidence == null
                               ? 'Adjuntar fotografía de entrega'
                               : 'Fotografía adjunta')),
