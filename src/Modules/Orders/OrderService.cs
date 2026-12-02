@@ -45,9 +45,9 @@ public sealed class OrderService(NpgsqlDataSource source,IPricingDirectory prici
  }
  public async Task<OrderView> GetAsync(Guid order,CancellationToken ct)
  {
-  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT id,customer_id,branch_id,state,quote,created_at,method,(SELECT min(occurred_at) FROM orders.transitions WHERE order_id=o.id AND to_state='accepted') FROM orders.orders o WHERE id=@id",("id",order));
+  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT id,customer_id,branch_id,state,quote,created_at,method,(SELECT min(occurred_at) FROM orders.transitions WHERE order_id=o.id AND to_state='accepted'),accept_by FROM orders.orders o WHERE id=@id",("id",order));
   await using var reader=await query.ExecuteReaderAsync(ct);if(!await reader.ReadAsync(ct))throw new ApiException(404,"order_not_found","Pedido inexistente.");
-  return new(reader.GetGuid(0),reader.GetGuid(1),reader.GetGuid(2),reader.GetString(3),Decode<QuoteSnapshot>(reader.GetString(4)),new(reader.GetDateTime(5)),reader.GetString(6)){AcceptedAt=reader.IsDBNull(7)?null:new DateTimeOffset(reader.GetDateTime(7))};
+  return new(reader.GetGuid(0),reader.GetGuid(1),reader.GetGuid(2),reader.GetString(3),Decode<QuoteSnapshot>(reader.GetString(4)),new(reader.GetDateTime(5)),reader.GetString(6)){AcceptedAt=reader.IsDBNull(7)?null:new DateTimeOffset(reader.GetDateTime(7)),AcceptBy=reader.IsDBNull(8)?null:new DateTimeOffset(reader.GetDateTime(8))};
  }
  public async Task<bool> CanReadAsync(Caller caller,Guid order,CancellationToken ct)
  {
@@ -56,9 +56,9 @@ public sealed class OrderService(NpgsqlDataSource source,IPricingDirectory prici
  public async Task<OrderView[]> ListAsync(Caller caller,Guid? branch,CancellationToken ct)
  {
   if(branch is Guid id)Guard.Require(caller.Can("orders.operate")||await merchants.CanOperateAsync(caller.Id,id,ct),"branch_access_denied","Sucursal no autorizada.",403);
-  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT id,customer_id,branch_id,state,quote,created_at,method FROM orders.orders WHERE (@admin OR customer_id=@user OR branch_id=@branch) AND (@all OR branch_id=@branch) ORDER BY created_at DESC LIMIT 200",("admin",caller.Can("orders.operate")),("user",caller.Id),("branch",branch??Guid.Empty),("all",branch is null));
+  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT id,customer_id,branch_id,state,quote,created_at,method,accept_by,(SELECT min(occurred_at) FROM orders.transitions WHERE order_id=o.id AND to_state='accepted') FROM orders.orders o WHERE (@admin OR customer_id=@user OR branch_id=@branch) AND (@all OR branch_id=@branch) ORDER BY created_at DESC LIMIT 200",("admin",caller.Can("orders.operate")),("user",caller.Id),("branch",branch??Guid.Empty),("all",branch is null));
   await using var reader=await query.ExecuteReaderAsync(ct);var result=new List<OrderView>();
-  while(await reader.ReadAsync(ct))result.Add(new(reader.GetGuid(0),reader.GetGuid(1),reader.GetGuid(2),reader.GetString(3),Decode<QuoteSnapshot>(reader.GetString(4)),new(reader.GetDateTime(5)),reader.GetString(6)));
+  while(await reader.ReadAsync(ct))result.Add(new(reader.GetGuid(0),reader.GetGuid(1),reader.GetGuid(2),reader.GetString(3),Decode<QuoteSnapshot>(reader.GetString(4)),new(reader.GetDateTime(5)),reader.GetString(6)){AcceptBy=reader.IsDBNull(7)?null:new DateTimeOffset(reader.GetDateTime(7)),AcceptedAt=reader.IsDBNull(8)?null:new DateTimeOffset(reader.GetDateTime(8))});
   return result.ToArray();
  }
  public async Task ActionAsync(Caller caller,Guid order,OrderAction request,CancellationToken ct)
@@ -84,6 +84,11 @@ public sealed class OrderService(NpgsqlDataSource source,IPricingDirectory prici
   {await using var reader=await query.ExecuteReaderAsync(ct);Guard.Require(await reader.ReadAsync(ct),"order_not_found","Pedido inexistente.",404);state=reader.GetString(0);quote=Decode<QuoteSnapshot>(reader.GetString(1));}
   if(state!=target)
   {
+   if(state=="confirmed"&&target=="accepted")
+   {
+    await using var deadline=Command(db,tx,"SELECT COALESCE(accept_by>clock_timestamp(),false) FROM orders.orders WHERE id=@id",("id",order));
+    Guard.Require(await deadline.ExecuteScalarAsync(ct) is true,"acceptance_expired","El plazo para aceptar este pedido venció. Actualiza la cola; el pedido se cancelará automáticamente.",409);
+   }
    Guard.Require(allowedFrom is null||allowedFrom.Contains(state),"cancellation_window_closed","El pedido ya no puede cancelarse por el cliente.",409);
    Guard.Require(OrderStates.Allowed(state,target),"invalid_order_transition","Transición de pedido no permitida.",409);
    var zone=target=="confirmed"?await coverage.LocateAsync(quote.Address.Location,ct):null;
@@ -134,7 +139,7 @@ public sealed class OrderService(NpgsqlDataSource source,IPricingDirectory prici
  public async Task ExpireAcceptanceAsync(CancellationToken ct)
  {
   await using var db=await source.OpenConnectionAsync(ct);var ids=new List<Guid>();
-  await using(var query=Command(db,null,"SELECT id FROM orders.orders WHERE state='confirmed' AND accept_by<now() LIMIT 100"))
+  await using(var query=Command(db,null,"SELECT id FROM orders.orders WHERE state='confirmed' AND accept_by<=clock_timestamp() LIMIT 100"))
   await using(var reader=await query.ExecuteReaderAsync(ct))while(await reader.ReadAsync(ct))ids.Add(reader.GetGuid(0));
   foreach(var id in ids)try{await ExecuteTransitionAsync(id,"cancelled",Guid.Empty,"acceptance timeout",Derive(id,"acceptance-timeout"),ct,["confirmed"]);}catch(ApiException ex) when(ex.StatusCode==409){}
  }

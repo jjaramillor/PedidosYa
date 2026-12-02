@@ -196,6 +196,11 @@
       }
     </div>
     <div class="branch-actions">
+      @if (lastUpdated() && !feedFresh()) {
+        <p class="error" role="status">
+          La cola puede estar desactualizada. Pulsa Actualizar antes de gestionar un pedido.
+        </p>
+      }
       <button class="secondary" (click)="run(pause.bind(this, 60))">Pausar una hora</button
       ><button class="secondary" (click)="run(pause.bind(this, 0))">Reanudar pedidos</button>
     </div>
@@ -238,17 +243,46 @@
     </div>
     <div class="grid">
       @for (item of ordersFor(orderFilter()); track item.id) {
-        <article class="card">
+        <article
+          class="card"
+          [class.kitchen-urgent]="item.state === 'confirmed' && remaining(item) <= 30"
+        >
           <span class="order-status" [class.ready]="item.state === 'ready'">{{
             stateLabel(item.state)
           }}</span>
           <h3>Pedido #{{ item.id.slice(0, 8) }}</h3>
           <p>{{ item.createdAt | date: 'short' }}</p>
+          @if (item.state === 'confirmed') {
+            <p class="kitchen-deadline">{{ countdown(item) }}</p>
+          }
           <strong>{{ money(item.quote.total) }}</strong>
           <p>
             {{ item.quote.lines.length }} productos ·
             {{ item.method === 'cash' ? 'Efectivo' : 'Tarjeta' }}
           </p>
+          <ul class="kitchen-lines">
+            @for (line of item.quote.lines.slice(0, 3); track $index) {
+              <li>
+                <strong>{{ line.quantity }} × {{ line.name }}</strong>
+                @for (extra of line.modifiers; track extra.id) {
+                  <small> · {{ extra.name }}</small>
+                }
+              </li>
+            }
+          </ul>
+          @if (item.quote.lines.length > 3) {
+            <p>Y {{ item.quote.lines.length - 3 }} productos más en el detalle.</p>
+          }
+          @if (nextActions[item.state]; as next) {
+            <button
+              [disabled]="
+                busy() || !feedFresh() || (item.state === 'confirmed' && remaining(item) === 0)
+              "
+              (click)="run(quickAction.bind(this, item))"
+            >
+              {{ next.label }}
+            </button>
+          }
           <button [disabled]="busy()" (click)="run(openOrder.bind(this, item.id))">
             Gestionar
           </button>
@@ -266,6 +300,9 @@
       <div class="order-detail">
         <p class="eyebrow">DETALLE DEL PEDIDO #{{ selectedOrder().id.slice(0, 8) }}</p>
         <h3>{{ stateLabel(selectedOrder().state) }}</h3>
+        @if (selectedOrder().state === 'confirmed') {
+          <p class="kitchen-deadline">{{ countdown(selectedOrder()) }}</p>
+        }
         @for (line of selectedOrder().quote.lines; track $index) {
           <p>
             {{ line.quantity }} × {{ line.name }}
@@ -279,34 +316,63 @@
             Código de retiro: <strong>{{ delivery().pickupPin }}</strong>
           </p>
         }
-        <label>Motivo / observación<input [(ngModel)]="reason" /></label>
+        <label
+          >Observación
+          {{ cancellationPending() ? '(motivo obligatorio de cancelación)' : '(opcional)'
+          }}<input [(ngModel)]="reason" maxlength="500"
+        /></label>
         <div class="row">
           @if (selectedOrder().state === 'confirmed') {
-            <button [disabled]="busy()" (click)="run(action.bind(this, 'accepted'))">
+            <button
+              [disabled]="busy() || !feedFresh() || remaining(selectedOrder()) === 0"
+              (click)="run(action.bind(this, 'accepted'))"
+            >
               Aceptar
             </button>
           }
           @if (selectedOrder().state === 'accepted') {
-            <button [disabled]="busy()" (click)="run(action.bind(this, 'preparing'))">
+            <button
+              [disabled]="busy() || !feedFresh()"
+              (click)="run(action.bind(this, 'preparing'))"
+            >
               Preparar
             </button>
           }
           @if (selectedOrder().state === 'preparing') {
-            <button [disabled]="busy()" (click)="run(action.bind(this, 'ready'))">
+            <button [disabled]="busy() || !feedFresh()" (click)="run(action.bind(this, 'ready'))">
               Listo para retiro
             </button>
           }
           @if (['confirmed', 'accepted', 'preparing', 'ready'].includes(selectedOrder().state)) {
-            <button
-              class="secondary"
-              [disabled]="busy()"
-              (click)="run(action.bind(this, 'cancelled'))"
-            >
-              Cancelar
+            <button class="secondary" [disabled]="busy()" (click)="cancellationPending.set(true)">
+              Cancelar pedido
             </button>
           }
         </div>
       </div>
+      @if (
+        cancellationPending() &&
+        ['confirmed', 'accepted', 'preparing', 'ready'].includes(selectedOrder().state)
+      ) {
+        <section class="cancellation-confirmation" aria-label="Confirmar cancelación del pedido">
+          <h4>¿Cancelar este pedido?</h4>
+          <p>
+            Se informará al cliente y se iniciará la compensación que corresponda. El pedido no
+            podrá reabrirse.
+          </p>
+          <div class="row">
+            <button
+              [disabled]="busy() || !feedFresh() || !reason.trim()"
+              (click)="run(action.bind(this, 'cancelled'))"
+            >
+              Confirmar cancelación
+            </button>
+            <button class="secondary" [disabled]="busy()" (click)="cancellationPending.set(false)">
+              Conservar pedido
+            </button>
+          </div>
+        </section>
+      }
     }
   </section>
   <section class="panel" [hidden]="workspace() !== 'menu'">

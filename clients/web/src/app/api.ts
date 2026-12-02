@@ -4,6 +4,12 @@ import { Injectable } from '@angular/core';
 export class Api {
   private csrf = '';
   private refreshing?: Promise<void>;
+  private serverTime?: { value: number; measuredAt: number };
+  serverNow() {
+    return this.serverTime
+      ? this.serverTime.value + performance.now() - this.serverTime.measuredAt
+      : Date.now();
+  }
   async browserToken() {
     if (!this.csrf) await this.resetCsrf();
     return this.csrf;
@@ -26,6 +32,9 @@ export class Api {
       headers,
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
     });
+    const serverDate = Date.parse(response.headers.get('Date') || '');
+    if (Number.isFinite(serverDate))
+      this.serverTime = { value: serverDate, measuredAt: performance.now() };
     if (response.status === 401 && retry && !path.includes('/identity/browser/')) {
       const renew = async () => {
         try {
@@ -54,7 +63,6 @@ export class Api {
       );
     }
     const content = await response.text();
-    return content ? JSON.parse(content) as T : undefined as T;
+    return content ? (JSON.parse(content) as T) : (undefined as T);
   }
 }
-

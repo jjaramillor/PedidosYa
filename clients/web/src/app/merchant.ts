@@ -2,6 +2,7 @@ import { Component, inject, OnInit, OnDestroy, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { Api } from './api';
+import { acceptanceSeconds, kitchenQueue } from './kitchen-queue';
 
 @Component({
   selector: 'merchant-workspace',
@@ -19,6 +20,38 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
   feedStatus = signal('Esperando actualización');
   lastUpdated = signal<Date | null>(null);
   newOrders = signal(0);
+  clockTick = signal(0);
+  cancellationPending = signal(false);
+  private clock?: ReturnType<typeof setInterval>;
+  private orderIntents = new Map<string, { operationId: string; reason: string }>();
+  readonly nextActions: Record<string, { state: string; label: string }> = {
+    confirmed: { state: 'accepted', label: 'Aceptar pedido' },
+    accepted: { state: 'preparing', label: 'Iniciar preparación' },
+    preparing: { state: 'ready', label: 'Listo para retiro' },
+  };
+  remaining(item: any) {
+    this.clockTick();
+    return acceptanceSeconds(item, this.api.serverNow());
+  }
+  countdown(item: any) {
+    const seconds = this.remaining(item);
+    return seconds > 0
+      ? `Aceptar en ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+      : 'Plazo vencido · pendiente de cancelación';
+  }
+  feedFresh() {
+    this.clockTick();
+    const updated = this.lastUpdated();
+    return !!updated && this.api.serverNow() - updated.getTime() < 30000;
+  }
+  async quickAction(item: any) {
+    const action = this.nextActions[item.state];
+    if (!action) return;
+    if (!this.feedFresh()) throw new Error('Actualiza la cola antes de operar.');
+    if (item.state === 'confirmed' && this.remaining(item) === 0)
+      throw new Error('El plazo para aceptar venció. Actualiza la cola.');
+    await this.performOrderAction(item.id, action.state, action.label + ' desde cocina');
+  }
   private destroyed = false;
   private branchGeneration = 0;
   private polling?: ReturnType<typeof setInterval>;
@@ -33,6 +66,7 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
     this.destroyed = true;
     this.branchGeneration++;
     clearInterval(this.polling);
+    clearInterval(this.clock);
     document.removeEventListener('visibilitychange', this.resumeFeed);
     window.removeEventListener('online', this.resumeFeed);
   }
@@ -73,7 +107,7 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
         this.selectedOrder.set(detail);
         this.delivery.set(delivery);
       }
-      this.lastUpdated.set(new Date());
+      this.lastUpdated.set(new Date(this.api.serverNow()));
       this.feedStatus.set('Pedidos actualizados automáticamente');
     } catch {
       if (!this.destroyed && generation === this.branchGeneration) {
@@ -139,16 +173,7 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
     { id: 'history', label: 'Historial' },
   ];
   ordersFor(stage: string) {
-    const active = ['confirmed', 'accepted', 'preparing', 'ready'];
-    return this.orders().filter((item) =>
-      stage === 'active'
-        ? active.includes(item.state)
-        : stage === 'history'
-          ? !active.includes(item.state)
-          : stage === 'preparing'
-            ? ['accepted', 'preparing'].includes(item.state)
-            : item.state === stage,
-    );
+    return kitchenQueue(this.orders(), stage);
   }
   stateLabel(state: string) {
     const labels: Record<string, string> = {
@@ -160,7 +185,7 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
       delivered: 'Entregado',
       closed: 'Completado',
       cancelled: 'Cancelado',
-      pending_payment: 'Pago pendiente',
+      payment_pending: 'Pago pendiente',
     };
     return labels[state] || state;
   }
@@ -253,6 +278,9 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
   async ngOnInit() {
     await this.run(this.reload.bind(this));
     if (this.destroyed) return;
+    this.clock = setInterval(() => {
+      if (!document.hidden) this.clockTick.update((value) => value + 1);
+    }, 1000);
     this.polling = setInterval(() => {
       if (!document.hidden) void this.refreshOrders();
     }, 10000);
@@ -361,6 +389,7 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
     const generation = ++this.branchGeneration;
     const branch = this.branchId;
     this.selectedOrder.set(null);
+    this.cancellationPending.set(false);
     this.delivery.set(null);
     this.team.set([]);
     this.statement.set(null);
@@ -382,7 +411,7 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
     this.knownOrders = new Set(
       orders.filter((item: any) => item.state === 'confirmed').map((item: any) => item.id),
     );
-    this.lastUpdated.set(new Date());
+    this.lastUpdated.set(new Date(this.api.serverNow()));
     this.feedStatus.set('Pedidos actualizados automáticamente');
   }
   async pause(minutes: number) {
@@ -452,6 +481,7 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
     this.notice.set('Producto guardado.');
   }
   async openOrder(id: string) {
+    this.cancellationPending.set(false);
     this.delivery.set(null);
     this.reason = '';
     this.selectedOrder.set(await this.api.call('/orders/' + id));
@@ -462,14 +492,36 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
     }
   }
   async action(state: string) {
-    if (!this.reason.trim()) throw new Error('Indica el motivo de la acción.');
-    await this.api.call('/orders/' + this.selectedOrder().id + '/actions', 'POST', {
-      operationId: crypto.randomUUID(),
-      state,
-      reason: this.reason,
-    });
-    await this.openOrder(this.selectedOrder().id);
+    const item = this.selectedOrder();
+    if (!item || !this.feedFresh()) throw new Error('Actualiza la cola antes de operar.');
+    if (state === 'cancelled' && !this.cancellationPending()) return;
+    const reason =
+      this.reason.trim() || (state !== 'cancelled' ? this.nextActions[item.state]?.label : '');
+    if (!reason) throw new Error('Indica el motivo de la cancelación.');
+    if (state === 'accepted' && this.remaining(item) === 0)
+      throw new Error('El plazo para aceptar venció. Actualiza la cola.');
+    await this.performOrderAction(item.id, state, reason);
+  }
+  private async performOrderAction(id: string, state: string, reason: string) {
+    const key = id + ':' + state;
+    let intent = this.orderIntents.get(key);
+    if (!intent || intent.reason !== reason) {
+      intent = { operationId: crypto.randomUUID(), reason };
+      this.orderIntents.set(key, intent);
+    }
+    let failure: unknown;
+    try {
+      await this.api.call('/orders/' + id + '/actions', 'POST', { ...intent, state });
+    } catch (error) {
+      failure = error;
+    }
+    // Consult after success or uncertainty; never replay a mutation automatically.
     this.orders.set(await this.api.call('/orders?branchId=' + this.branchId));
+    this.lastUpdated.set(new Date(this.api.serverNow()));
+    if (this.selectedOrder()?.id === id) await this.openOrder(id);
+    if (failure && this.orders().find((item) => item.id === id)?.state !== state) throw failure;
+    this.orderIntents.delete(key);
+    this.notice.set('Pedido actualizado: ' + this.stateLabel(state) + '.');
   }
   async report() {
     this.statement.set(await this.api.call('/statements/merchant/' + this.merchantId));

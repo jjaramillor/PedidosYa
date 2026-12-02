@@ -12,6 +12,7 @@ execFileSync(process.execPath, [
   path.join(web, 'src/app/admin-sections.ts'),
   path.join(web, 'src/app/refund-intent.ts'),
   path.join(web, 'src/app/account-controls.ts'),
+  path.join(web, 'src/app/kitchen-queue.ts'),
   '--target',
   'ES2022',
   '--module',
@@ -22,6 +23,30 @@ execFileSync(process.execPath, [
   output,
 ]);
 const { TrackingSession, TrackingRefresh } = require(path.join(output, 'tracking-session.js'));
+const { acceptanceSeconds, kitchenQueue } = require(path.join(output, 'kitchen-queue.js'));
+test('kitchen acceptance closes exactly at deadline and never accepts missing or invalid deadlines', () => {
+  const now = Date.parse('2026-12-02T12:00:00Z');
+  const order = { id: 'a', state: 'confirmed', createdAt: '', acceptBy: '2026-12-02T12:00:01Z' };
+  assert.equal(acceptanceSeconds(order, now), 1);
+  assert.equal(acceptanceSeconds(order, now + 1000), 0);
+  assert.equal(acceptanceSeconds({ ...order, acceptBy: null }, now), 0);
+  assert.equal(acceptanceSeconds({ ...order, acceptBy: 'invalid' }, now), 0);
+  assert.equal(acceptanceSeconds({ ...order, state: 'accepted' }, now), 0);
+});
+test('kitchen prioritizes acceptance deadline and oldest preparation while keeping history newest first', () => {
+  const rows = [
+    { id: 'new', state: 'preparing', createdAt: '2026-12-02T12:00:00Z' },
+    { id: 'urgent', state: 'confirmed', createdAt: '2026-12-02T11:00:00Z', acceptBy: '2026-12-02T12:01:00Z' },
+    { id: 'later', state: 'confirmed', createdAt: '2026-12-02T10:00:00Z', acceptBy: '2026-12-02T12:02:00Z' },
+    { id: 'old', state: 'accepted', createdAt: '2026-12-02T10:00:00Z' },
+    { id: 'closed', state: 'closed', createdAt: '2026-12-02T09:00:00Z' },
+    { id: 'cancelled', state: 'cancelled', createdAt: '2026-12-02T11:00:00Z' },
+  ];
+  assert.deepEqual(kitchenQueue(rows, 'active').map(row=>row.id), ['urgent', 'later', 'old', 'new']);
+  assert.deepEqual(kitchenQueue(rows, 'preparing').map(row=>row.id), ['old', 'new']);
+  assert.deepEqual(kitchenQueue(rows, 'history').map(row=>row.id), ['cancelled', 'closed']);
+  assert.equal(rows[0].id, 'new');
+});
 class Connection {
   events = {};
   calls = [];

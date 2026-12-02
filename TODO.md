@@ -1,6 +1,6 @@
 # TODO del MVP
 
-Control de trabajo actualizado el 1 de diciembre de 2026. Fuente de alcance: las 44 funcionalidades con Entrega = MVP de la sección 7 del documento original, incluyendo las tres «Debería».
+Control de trabajo actualizado el 2 de diciembre de 2026. Fuente de alcance: las 44 funcionalidades con Entrega = MVP de la sección 7 del documento original, incluyendo las tres «Debería».
 
 Una casilla marcada significa que la tarea concreta dispone de evidencia. No equivale a aceptación de todo su dominio ni a autorización de producción. Las funcionalidades de la última sección se marcan únicamente cuando su aceptación integral está documentada.
 
@@ -60,6 +60,12 @@ Los responsables indican la función requerida; todavía no se han asignado pers
 - [x] IMP-COM-01 Recepción automática de pedidos cada 10 segundos mientras el portal está visible, aviso de nuevos pedidos confirmados, actualización del detalle abierto, estado de actualización y recuperación al volver a la pestaña/conexión. Sin solicitudes concurrentes de sondeo ni resultados anteriores aplicados tras una acción o cambio de sucursal. Implementado y compilado; aceptación visual tablet/móvil pendiente F3-02.
 - [x] IMP-COM-02 Editor de horarios por día, días cerrados y hasta tres turnos diarios, con validación de superposición y cierre a medianoche. Conserva los turnos existentes al editar, sin convertir toda la semana a un horario único. Implementado y compilado; aceptación integral COM-003 pendiente.
 - [x] IMP-COM-03 Guardado rápido de stock entero y pausa/reactivación desde tarjetas con endpoint parcial, permisos y auditoría; pausar conserva stock/precio y una venta concurrente impide guardar stock obsoleto. Limpia edición, equipo, detalle y saldos al cambiar de sucursal. Compilación web, 13 regresiones web existentes y prueba específica de inventario aprobadas; aceptación visual e integral COM-006 pendiente.
+- [x] IMP-COM-04 Plazo de aceptación disponible en lista/detalle y cuenta regresiva con referencia horaria del servidor. El backend comprueba el vencimiento bajo bloqueo antes de aceptar, incluso sin ejecución previa del proceso de cancelación; conserva reintentos de una aceptación ya realizada. Aceptación integral COM-007 pendiente.
+- [x] IMP-COM-05 Cola de cocina por urgencia de aceptación y antigüedad, vista previa de productos/adicionales y acciones rápidas de aceptar, preparar y marcar listo. Bloquea operaciones si la cola lleva 30 segundos sin actualizar; consulta estado tras una respuesta incierta y conserva la clave de la intención para reintento explícito. La intención se conserva solo durante la sesión de la página.
+- [x] IMP-COM-06 Cancelación manual con motivo obligatorio y confirmación explícita; conserva auditoría y compensación existentes del backend. Verificación visual de los nuevos controles pendiente, sin cerrar COM-007 ni F3-02 por compilación.
+- [x] UX-11 Carga diferida de Comercio/Administración al entrar en cada sección, con estados de carga/error. Paquete inicial de producción de 426,93 kB; desaparece el aviso previo de superar 500 kB. Persisten avisos CommonJS de los proveedores existentes.
+
+Validación del bloque de cocina del 2 de diciembre: compilación Angular, 15 comprobaciones web y 53 pruebas .NET de integración MVP/arquitectura aprobadas. Informe local: `TestResults/kitchen-operations.trx`. No sustituye la revisión visual ni la aceptación del piloto.
 
 - [x] UX-01 Primera etapa minimalista: portada gastronómica, búsqueda simplificada, filtros desplegables y navegación activa; comercio separado en Pedidos, Carta y Configuración, con estados y filtros por etapa. Compilación y comprobación visual en escritorio y ancho móvil de 390 px. [Evidencia](docs/mvp/validacion-local.md#primera-etapa-de-ui-y-ux).
 - [x] UX-02 Carrito y checkout adaptables, resumen de importes y seguimiento rediseñados; compra web sandbox confirmada y resultado completado observado. Acciones de comercio/reparto preparadas por API en este ensayo. [Evidencia](docs/mvp/validacion-local.md#compra-reconexión-y-reembolsos-por-interfaz).

@@ -235,6 +235,25 @@ a:focus-visible {
 .merchant-stock {
   margin: 16px 0;
 }
+.kitchen-urgent {
+  border: 2px solid #b64b27;
+}
+.kitchen-deadline {
+  color: #8b351d;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.kitchen-lines {
+  padding-left: 20px;
+  line-height: 1.6;
+}
+.cancellation-confirmation {
+  padding: 16px;
+  border: 1px solid #c67254;
+  border-radius: 12px;
+  margin-top: 16px;
+  background: #fff8f2;
+}
 @media (max-width: 600px) {
   header {
     align-items: start;

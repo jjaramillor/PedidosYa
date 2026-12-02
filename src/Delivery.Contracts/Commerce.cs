@@ -40,6 +40,7 @@ public interface IPricingDirectory
 public sealed record OrderView(Guid Id,Guid CustomerId,Guid BranchId,string State,QuoteSnapshot Quote,DateTimeOffset CreatedAt,string Method="card")
 {
     public DateTimeOffset? AcceptedAt {get;init;}
+    public DateTimeOffset? AcceptBy {get;init;}
 }
 public interface IOrderDirectory
 {

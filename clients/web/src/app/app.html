@@ -707,10 +707,22 @@
     </section>
   }
   @if (tab() === 'merchant' && user()) {
-    <merchant-workspace />
+    @defer (on immediate) {
+      <merchant-workspace />
+    } @loading {
+      <p role="status">Abriendo tu comercio…</p>
+    } @error {
+      <p role="alert">No pudimos abrir el comercio. Recarga la página para reintentar.</p>
+    }
   }
   @if (tab() === 'admin' && user()) {
-    <admin-workspace [permissions]="permissions()" />
+    @defer (on immediate) {
+      <admin-workspace [permissions]="permissions()" />
+    } @loading {
+      <p role="status">Abriendo administración…</p>
+    } @error {
+      <p role="alert">No pudimos abrir administración. Recarga la página para reintentar.</p>
+    }
   }
   @if (user() && tab() === 'account') {
     <section class="panel">
