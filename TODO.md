@@ -6,7 +6,7 @@ Una casilla marcada significa que la tarea concreta dispone de evidencia. No equ
 
 ## Prioridad actual
 
-Completar F1 (operación entre roles) y después F2 (finanzas). Las pruebas de API y de interfaz simulada no sustituyen la aceptación simultánea desde navegadores y móvil.
+Priorizar implementación de capacidades pendientes y operación diaria del MVP. La aceptación por interfaces y los preparativos del piloto se conservan como tareas separadas; no bloquean los avances funcionales independientes.
 
 | Fase | Estado | Responsable funcional | Criterio de cierre |
 |---|---|---|---|
@@ -54,6 +54,12 @@ Los responsables indican la función requerida; todavía no se han asignado pers
 - [x] F1-07 Ocultar PIN al terminar la entrega y corregir el error de GPS tardío tras el cierre; regresiones automatizadas aprobadas.
 
 ## UI y UX
+
+### Implementación operativa del comercio
+
+- [x] IMP-COM-01 Recepción automática de pedidos cada 10 segundos mientras el portal está visible, aviso de nuevos pedidos confirmados, actualización del detalle abierto, estado de actualización y recuperación al volver a la pestaña/conexión. Sin solicitudes concurrentes de sondeo ni resultados anteriores aplicados tras una acción o cambio de sucursal. Implementado y compilado; aceptación visual tablet/móvil pendiente F3-02.
+- [x] IMP-COM-02 Editor de horarios por día, días cerrados y hasta tres turnos diarios, con validación de superposición y cierre a medianoche. Conserva los turnos existentes al editar, sin convertir toda la semana a un horario único. Implementado y compilado; aceptación integral COM-003 pendiente.
+- [x] IMP-COM-03 Guardado rápido de stock entero y pausa/reactivación desde tarjetas con endpoint parcial, permisos y auditoría; pausar conserva stock/precio y una venta concurrente impide guardar stock obsoleto. Limpia edición, equipo, detalle y saldos al cambiar de sucursal. Compilación web, 13 regresiones web existentes y prueba específica de inventario aprobadas; aceptación visual e integral COM-006 pendiente.
 
 - [x] UX-01 Primera etapa minimalista: portada gastronómica, búsqueda simplificada, filtros desplegables y navegación activa; comercio separado en Pedidos, Carta y Configuración, con estados y filtros por etapa. Compilación y comprobación visual en escritorio y ancho móvil de 390 px. [Evidencia](docs/mvp/validacion-local.md#primera-etapa-de-ui-y-ux).
 - [x] UX-02 Carrito y checkout adaptables, resumen de importes y seguimiento rediseñados; compra web sandbox confirmada y resultado completado observado. Acciones de comercio/reparto preparadas por API en este ensayo. [Evidencia](docs/mvp/validacion-local.md#compra-reconexión-y-reembolsos-por-interfaz).

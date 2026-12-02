@@ -213,6 +213,28 @@ a:focus-visible {
   outline: 3px solid #e9663e;
   outline-offset: 3px;
 }
+.merchant-feed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 0;
+  color: #385447;
+}
+.merchant-hours {
+  border: 1px solid #d8e0da;
+  border-radius: 12px;
+  margin: 12px 0;
+  padding: 16px;
+  min-width: 0;
+}
+.merchant-hours .row {
+  align-items: end;
+}
+.merchant-stock {
+  margin: 16px 0;
+}
 @media (max-width: 600px) {
   header {
     align-items: start;

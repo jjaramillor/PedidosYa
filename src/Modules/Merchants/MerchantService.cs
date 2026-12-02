@@ -8,6 +8,7 @@ public sealed record MerchantDecision(string Status,string Reason);
 public sealed record OpeningWindow(int Day,int FromMinute,int ToMinute);
 public sealed record SaveBranch(string Name,Coordinate Location,long MinimumOrder,int PreparationMinutes,bool Active,OpeningWindow[] Hours,DateTimeOffset? PausedUntil);
 public sealed record SaveProduct(string Name,string Category,string Description,string? ImageUrl,string[] Allergens,long Price,int Stock,bool Available,ModifierSnapshot[] Modifiers);
+public sealed record ChangeInventory(int? Stock,int? ExpectedStock,bool? Available);
 public sealed record MerchantInfo(Guid Id,Guid OwnerId,string Name,string TaxId,string Status,string BankAccount,string[] DocumentIds);
 public sealed record BranchCard(BranchSnapshot Branch,double DistanceKilometers,double Rating,long MinimumProductPrice,int EtaMinutes);
 public sealed class MerchantService(NpgsqlDataSource source,TimeProvider clock,IRatingDirectory ratings):IMerchantDirectory,IModuleMigration
@@ -102,11 +103,30 @@ public sealed class MerchantService(NpgsqlDataSource source,TimeProvider clock,I
   var windows=Decode<OpeningWindow[]>(reader.GetString(9));var opened=reader.GetBoolean(7)&&reader.GetString(11)=="approved"&&(reader.IsDBNull(8)||new DateTimeOffset(reader.GetDateTime(8))<=clock.GetUtcNow())&&windows.Any(h=>h.Day==(int)local.DayOfWeek&&h.FromMinute<=minute&&h.ToMinute>minute);
   return new(reader.GetGuid(0),reader.GetGuid(1),reader.GetString(2),new(reader.GetDouble(3),reader.GetDouble(4)),reader.GetString(5),reader.GetInt64(6),opened,reader.GetInt32(10));
  }
- public async Task<Guid> SaveProductAsync(Caller caller,Guid branch,Guid id,SaveProduct request,CancellationToken ct)
+ private async Task CatalogAccessAsync(Caller caller,Guid branch,CancellationToken ct)
  {
   await using(var accessDb=await source.OpenConnectionAsync(ct))
   await using(var access=Command(accessDb,null,"SELECT EXISTS(SELECT 1 FROM merchants.branches b JOIN merchants.businesses m ON m.id=b.merchant_id LEFT JOIN merchants.members s ON s.branch_id=b.id AND s.user_id=@user WHERE b.id=@branch AND (m.owner_id=@user OR s.role='manager'))",("user",caller.Id),("branch",branch)))
    Guard.Require(caller.Administrator||await access.ExecuteScalarAsync(ct) is true,"catalog_access_denied","Solo el propietario o encargado puede editar la carta.",403);
+ }
+ public async Task ChangeInventoryAsync(Caller caller,Guid branch,Guid id,ChangeInventory request,CancellationToken ct)
+ {
+  await CatalogAccessAsync(caller,branch,ct);
+  Guard.Require(request.Stock.HasValue!=request.Available.HasValue&&(!request.Stock.HasValue||(request.Stock>=0&&request.ExpectedStock>=0)),"invalid_inventory","Indica disponibilidad o stock no negativo con su valor anterior.");
+  await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);
+  await GateAsync(db,tx,"branch:"+branch,ct);
+  await using(var query=Command(db,tx,"SELECT stock FROM merchants.products WHERE id=@id AND branch_id=@branch FOR UPDATE",("id",id),("branch",branch)))
+  {
+   var current=await query.ExecuteScalarAsync(ct);Guard.Require(current is int,"product_not_found","Producto inexistente en esta sucursal.",404);
+   Guard.Require(!request.Stock.HasValue||request.ExpectedStock==(int)current!,"stock_changed","El stock cambió mientras editabas. Actualiza la carta antes de volver a guardar.",409);
+  }
+  if(request.Stock is int stock)await ExecuteAsync(db,tx,"UPDATE merchants.products SET stock=@value WHERE id=@id",ct,("value",stock),("id",id));
+  else await ExecuteAsync(db,tx,"UPDATE merchants.products SET available=@value WHERE id=@id",ct,("value",request.Available!.Value),("id",id));
+  await AuditAsync(db,tx,caller,"merchants",id,"product.inventory-changed",request.Stock.HasValue?"stock adjustment":"availability change",ct);await tx.CommitAsync(ct);
+ }
+ public async Task<Guid> SaveProductAsync(Caller caller,Guid branch,Guid id,SaveProduct request,CancellationToken ct)
+ {
+  await CatalogAccessAsync(caller,branch,ct);
   var name=Guard.Text(request.Name,"name");var category=Guard.Text(request.Category,"category",100);
   Guard.Require(request.Price>=0&&request.Stock>=0&&(request.Description?.Length??0)<=2000&&request.Allergens is {Length:<=30}&&request.Modifiers is {Length:<=50},"invalid_product","Producto inválido.");
   Guard.Require(request.Modifiers!.All(m=>m is not null&&m.Id!=Guid.Empty&&m.Price>=0&&!string.IsNullOrWhiteSpace(m.Name)&&m.Name.Length<=200&&!string.IsNullOrWhiteSpace(m.Group)&&m.Group.Length<=100&&m.MinimumSelections>=0&&m.MaximumSelections>=m.MinimumSelections&&m.MaximumSelections<=99)&&request.Modifiers.Select(m=>m.Id).Distinct().Count()==request.Modifiers.Length,"invalid_modifiers","Adicionales inválidos.");

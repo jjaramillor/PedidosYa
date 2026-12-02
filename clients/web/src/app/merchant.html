@@ -13,9 +13,7 @@
     <h1>Tu restaurante</h1>
     <p>Todo listo para tu próximo pedido.</p>
   </div>
-  <button class="secondary" [disabled]="busy()" (click)="run(reload.bind(this))">
-    Actualizar pedidos
-  </button>
+  <button class="secondary" [disabled]="busy()" (click)="run(reload.bind(this))">Actualizar</button>
 </div>
 <nav class="workspace-nav" aria-label="Secciones del comercio">
   <button
@@ -74,7 +72,7 @@
         </select></label
       >
       <form (ngSubmit)="run(saveBranch.bind(this))">
-        <h3>{{ editingBranchId ? 'Editar sucursal y horario diario' : 'Nueva sucursal' }}</h3>
+        <h3>{{ editingBranchId ? 'Editar sucursal y horarios' : 'Nueva sucursal' }}</h3>
         @if (branches().length) {
           <button type="button" class="secondary" (click)="editBranch()">
             Editar sucursal seleccionada
@@ -107,10 +105,47 @@
               [(ngModel)]="branch.preparationMinutes"
           /></label>
         </div>
-        <div class="row">
-          <label>Apertura diaria<input name="from" type="time" [(ngModel)]="branch.from" /></label
-          ><label>Cierre diario<input name="to" type="time" [(ngModel)]="branch.to" /></label>
-        </div>
+        <h3>Horario semanal · Lima</h3>
+        <p>
+          Hasta tres turnos por día. Sin turnos significa cerrado. Cierre a las 00:00 significa
+          final del día.
+        </p>
+        @for (day of weeklyHours; track day.day) {
+          <fieldset class="merchant-hours">
+            <legend>{{ day.label }}</legend>
+            @for (window of day.windows; track $index; let shift = $index) {
+              <div class="row">
+                <label
+                  >Apertura<input
+                    type="time"
+                    required
+                    [name]="'from-' + day.day + '-' + shift"
+                    [(ngModel)]="window.from"
+                /></label>
+                <label
+                  >Cierre<input
+                    type="time"
+                    required
+                    [name]="'to-' + day.day + '-' + shift"
+                    [(ngModel)]="window.to"
+                /></label>
+                <button type="button" class="secondary" (click)="day.windows.splice(shift, 1)">
+                  Quitar turno
+                </button>
+              </div>
+            } @empty {
+              <p>Cerrado</p>
+            }
+            <button
+              type="button"
+              class="secondary"
+              [disabled]="day.windows.length >= 3"
+              (click)="addWindow(day.day)"
+            >
+              Añadir turno
+            </button>
+          </fieldset>
+        }
         <label class="check"
           ><input name="branchActive" type="checkbox" [(ngModel)]="branch.active" />Sucursal
           activa</label
@@ -137,7 +172,11 @@
 @if (branches().length) {
   <div class="branch-toolbar">
     <label
-      >Sucursal<select [(ngModel)]="branchId" (change)="run(selectBranch.bind(this))">
+      >Sucursal<select
+        [disabled]="busy()"
+        [(ngModel)]="branchId"
+        (change)="run(selectBranch.bind(this))"
+      >
         @for (item of branches(); track item.id) {
           <option [value]="item.id">{{ item.name }}</option>
         }
@@ -145,6 +184,17 @@
     >
   </div>
   <section class="panel" [hidden]="workspace() !== 'orders'">
+    <div class="merchant-feed" role="status" aria-live="polite">
+      <span
+        >{{ feedStatus() }}
+        @if (lastUpdated()) {
+          · {{ lastUpdated() | date: 'HH:mm:ss' }}
+        }
+      </span>
+      @if (newOrders()) {
+        <button (click)="showNewOrders()">Ver {{ newOrders() }} nuevos pedidos</button>
+      }
+    </div>
     <div class="branch-actions">
       <button class="secondary" (click)="run(pause.bind(this, 60))">Pausar una hora</button
       ><button class="secondary" (click)="run(pause.bind(this, 0))">Reanudar pedidos</button>
@@ -195,7 +245,13 @@
           <h3>Pedido #{{ item.id.slice(0, 8) }}</h3>
           <p>{{ item.createdAt | date: 'short' }}</p>
           <strong>{{ money(item.quote.total) }}</strong>
-          <button (click)="run(openOrder.bind(this, item.id))">Gestionar</button>
+          <p>
+            {{ item.quote.lines.length }} productos ·
+            {{ item.method === 'cash' ? 'Efectivo' : 'Tarjeta' }}
+          </p>
+          <button [disabled]="busy()" (click)="run(openOrder.bind(this, item.id))">
+            Gestionar
+          </button>
         </article>
       } @empty {
         <div class="empty-state">
@@ -261,7 +317,33 @@
           <h3>{{ item.name }}</h3>
           <p>{{ money(item.price) }} · Stock {{ item.stock }}</p>
           <p>{{ item.available ? 'Disponible' : 'Pausado' }}</p>
-          <button (click)="editProduct(item)">Editar</button>
+          <div class="merchant-stock">
+            <label
+              >Unidades disponibles<input
+                type="number"
+                min="0"
+                step="1"
+                [ngModel]="stockFor(item)"
+                (ngModelChange)="setStock(item.id, $event)"
+            /></label>
+            <button
+              class="secondary"
+              [disabled]="busy()"
+              (click)="run(quickProduct.bind(this, item, false))"
+            >
+              Guardar stock
+            </button>
+          </div>
+          <div class="row">
+            <button
+              class="secondary"
+              [disabled]="busy()"
+              (click)="run(quickProduct.bind(this, item, true))"
+            >
+              {{ item.available ? 'Pausar venta' : 'Habilitar venta' }}
+            </button>
+            <button [disabled]="busy()" (click)="editProduct(item)">Editar</button>
+          </div>
         </article>
       }
     </div>
