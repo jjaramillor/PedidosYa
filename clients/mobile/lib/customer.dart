@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 import 'api.dart';
 import 'presentation.dart';
 import 'notifications.dart';
+import 'address_book.dart';
 
 class CustomerArea extends StatefulWidget {
   const CustomerArea({super.key, required this.api});
@@ -28,12 +28,18 @@ class _CustomerAreaState extends State<CustomerArea>
       cart = [];
   dynamic branch, quote, order, delivery;
   final search = TextEditingController(),
+      category = TextEditingController(),
+      maximumPrice = TextEditingController(),
+      maximumMinutes = TextEditingController(),
       coupon = TextEditingController(),
       tip = TextEditingController(text: '0');
   String method = 'cash';
   dynamic settings;
   Timer? polling;
   bool refreshing = false;
+  double radius = 5;
+  int minimumRating = 0;
+  String? coverageName;
   String? checkoutId;
   String money(dynamic value) => 'S/ ${(value / 100).toStringAsFixed(2)}';
   @override
@@ -48,6 +54,9 @@ class _CustomerAreaState extends State<CustomerArea>
     polling?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     search.dispose();
+    category.dispose();
+    maximumPrice.dispose();
+    maximumMinutes.dispose();
     coupon.dispose();
     tip.dispose();
     super.dispose();
@@ -81,34 +90,58 @@ class _CustomerAreaState extends State<CustomerArea>
 
   Future<void> reload() async {
     addresses = await widget.api.call('/addresses');
-    addressId ??= addresses.isEmpty ? null : addresses.first['id'];
+    if (!addresses.any((address) => address['id'] == addressId)) {
+      addressId = addresses.isEmpty ? null : addresses.first['id'];
+    }
     settings = await widget.api.call('/payments/settings');
     orders = await widget.api.call('/orders');
     await browse();
   }
 
   Future<void> browse() async {
+    branches = [];
+    branch = null;
+    products = [];
+    coverageName = null;
     final address = addresses.where((a) => a['id'] == addressId).firstOrNull;
     if (address != null) {
       latitude = address['location']['latitude'];
       longitude = address['location']['longitude'];
+    } else {
+      latitude = -12.0464;
+      longitude = -77.0428;
     }
-    branches = await widget.api.call(
-        '/catalog/search?latitude=$latitude&longitude=$longitude&onlyOpen=true&text=${Uri.encodeQueryComponent(search.text)}');
-  }
-
-  Future<Position> locate() async {
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
+    final price = maximumPrice.text.trim().isEmpty
+        ? null
+        : double.tryParse(maximumPrice.text.trim());
+    final minutes = maximumMinutes.text.trim().isEmpty
+        ? null
+        : int.tryParse(maximumMinutes.text.trim());
+    if ((maximumPrice.text.trim().isNotEmpty &&
+            (price == null ||
+                !price.isFinite ||
+                price < 0 ||
+                price > 1000000)) ||
+        (maximumMinutes.text.trim().isNotEmpty &&
+            (minutes == null || minutes < 1 || minutes > 240))) {
+      throw Exception(
+          'Indica un precio válido y un tiempo entre 1 y 240 minutos.');
     }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      throw Exception('Permite la ubicación o usa una dirección guardada.');
-    }
-    return Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)));
+    final coverage = await widget.api.call('/coverage',
+        method: 'POST', body: {'latitude': latitude, 'longitude': longitude});
+    coverageName = coverage['name'];
+    final query = Uri(queryParameters: {
+      'latitude': latitude.toString(),
+      'longitude': longitude.toString(),
+      'onlyOpen': 'true',
+      'text': search.text.trim(),
+      'category': category.text.trim(),
+      'radius': radius.toString(),
+      'minimumRating': minimumRating.toString(),
+      if (price != null) 'maximumPrice': (price * 100).round().toString(),
+      if (minutes != null) 'maximumMinutes': minutes.toString(),
+    }).query;
+    branches = await widget.api.call('/catalog/search?$query');
   }
 
   Future<Map<String, String>?> form(String title, List<String> labels) async {
@@ -144,20 +177,14 @@ class _CustomerAreaState extends State<CustomerArea>
   }
 
   Future<void> address() async {
-    final point = await locate();
+    final selected = await Navigator.of(context).push<String>(MaterialPageRoute(
+        builder: (_) => AddressBook(api: widget.api, selectedId: addressId)));
     if (!mounted) return;
-    final input =
-        await form('Nueva dirección', ['Etiqueta', 'Dirección', 'Referencia']);
-    if (input == null) return;
-    final location = {'latitude': point.latitude, 'longitude': point.longitude};
-    await widget.api.call('/coverage', method: 'POST', body: location);
-    final result = await widget.api.call('/addresses', method: 'POST', body: {
-      'label': input['Etiqueta'],
-      'street': input['Dirección'],
-      'reference': input['Referencia'],
-      'location': location
-    });
-    addressId = result['id'];
+    if (selected != null) addressId = selected;
+    quote = null;
+    checkoutId = null;
+    branch = null;
+    products = [];
     await reload();
   }
 
@@ -399,12 +426,18 @@ class _CustomerAreaState extends State<CustomerArea>
                               setState(() {
                                 addressId = value;
                                 quote = null;
+                                checkoutId = null;
+                                branch = null;
+                                products = [];
+                                branches = [];
+                                coverageName = null;
                               });
                               run(browse);
                             }),
                   OutlinedButton(
                       onPressed: busy ? null : () => run(address),
-                      child: const Text('Añadir dirección con mi ubicación')),
+                      child: const Text('Gestionar direcciones')),
+                  if (coverageName != null) Text('Cobertura: $coverageName'),
                   TextField(
                       controller: search,
                       decoration: const InputDecoration(
@@ -412,6 +445,70 @@ class _CustomerAreaState extends State<CustomerArea>
                   FilledButton(
                       onPressed: busy ? null : () => run(browse),
                       child: const Text('Buscar restaurantes')),
+                  ExpansionTile(
+                      title: const Text('Filtros de búsqueda'),
+                      children: [
+                        TextField(
+                            controller: category,
+                            decoration: const InputDecoration(
+                                labelText: 'Categoría',
+                                hintText: 'Pizza, criollo…')),
+                        Text('Distancia máxima: ${radius.round()} km'),
+                        Slider(
+                            value: radius,
+                            min: 1,
+                            max: 50,
+                            divisions: 49,
+                            label: '${radius.round()} km',
+                            onChanged: busy
+                                ? null
+                                : (value) => setState(() => radius = value)),
+                        TextField(
+                            controller: maximumPrice,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: const InputDecoration(
+                                labelText: 'Precio máximo de producto (S/)')),
+                        TextField(
+                            controller: maximumMinutes,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                                labelText: 'Tiempo máximo estimado (minutos)')),
+                        DropdownButtonFormField<int>(
+                            key: ValueKey(minimumRating),
+                            value: minimumRating,
+                            decoration: const InputDecoration(
+                                labelText: 'Valoración mínima'),
+                            items: [
+                              for (final stars in [0, 3, 4, 5])
+                                DropdownMenuItem(
+                                    value: stars,
+                                    child: Text(stars == 0
+                                        ? 'Cualquiera'
+                                        : '$stars estrellas')),
+                            ],
+                            onChanged: busy
+                                ? null
+                                : (value) =>
+                                    setState(() => minimumRating = value ?? 0)),
+                        TextButton(
+                            onPressed: busy
+                                ? null
+                                : () {
+                                    setState(() {
+                                      category.clear();
+                                      maximumPrice.clear();
+                                      maximumMinutes.clear();
+                                      radius = 5;
+                                      minimumRating = 0;
+                                    });
+                                    run(browse);
+                                  },
+                            child: const Text('Limpiar filtros')),
+                        FilledButton(
+                            onPressed: busy ? null : () => run(browse),
+                            child: const Text('Aplicar filtros')),
+                      ]),
                   const SectionTitle('¿Qué se te antoja?'),
                   if (!busy && branches.isEmpty)
                     const Text(

@@ -69,6 +69,7 @@ class EmptyCustomerApi extends DeliveryApi {
   Future<dynamic> call(String path,
       {String method = 'GET', Object? body, bool retry = true}) async {
     if (path == '/payments/settings') return {'provider': 'sandbox'};
+    if (path == '/coverage') return {'name': 'Lima QA'};
     if (path == '/addresses' ||
         path == '/orders' ||
         path.startsWith('/catalog/search?')) return <dynamic>[];

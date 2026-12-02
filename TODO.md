@@ -77,6 +77,11 @@ Validación del bloque de cocina del 2 de diciembre: compilación Angular, 15 co
 - [x] UX-08 Historial y retiro de consentimiento obligatorio con confirmación, desactivación y cierre de sesiones; CSRF y protección del último administrador (ID-005). [Validación](docs/mvp/acceso-cuenta-direcciones.md).
 - [x] UX-09 Editar direcciones sin duplicar identificador, cancelar y aislar por propietario; auditoría solo de eliminaciones efectivas (CLI-001). [Validación](docs/mvp/acceso-cuenta-direcciones.md).
 - [x] UX-10 Cobertura explícita sin resultados obsoletos, rangos y pruebas PostGIS de bordes/huecos/superposición (CLI-002). [Validación](docs/mvp/acceso-cuenta-direcciones.md).
+- [x] UX-12 Gestión de direcciones en Flutter: crear, editar, seleccionar y eliminar con confirmación; GPS opcional con alternativa manual por coordenadas. Comprueba cobertura antes de guardar y mantiene el ID al editar o reintentar una respuesta incierta. El identificador de una dirección nueva se conserva durante la pantalla de edición, sin prometer persistencia después de cerrar la app.
+- [x] UX-13 Filtros de catálogo en cliente móvil: categoría, distancia, precio máximo en PEN, valoración y tiempo estimado; limpiar/aplicar filtros y comprobación de cobertura sin conservar resultados anteriores ante error. Usa los contratos existentes del backend.
+- [x] UX-14 Cambiar o gestionar el destino invalida cotización e intención de checkout, cierra el catálogo previo y vuelve a consultar cobertura. Si se elimina la dirección elegida, selecciona otra guardada o exige elegir una antes de cotizar. Revisión visual Android y aceptación integral CLI-001/002/003 pendientes.
+
+Bloque móvil del 2 de diciembre: análisis sin observaciones, 36 pruebas Flutter aprobadas y APK debug actualizado e instalado en el emulador. Se cubren edición sin GPS, bloqueo fuera de cobertura, reintento con ID estable, confirmación de eliminación, envío de filtros e invalidación de resultados. No acredita permisos/GPS de dispositivo físico ni revisión visual nativa.
 
 ## F2 Finanzas y compensaciones
 
