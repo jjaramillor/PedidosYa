@@ -8,6 +8,7 @@ import 'api.dart';
 import 'offers.dart';
 import 'customer.dart';
 import 'presentation.dart';
+import 'notifications.dart';
 
 void main() => runApp(const DeliveryApp());
 
@@ -445,6 +446,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
       appBar: AppBar(
           title: Text(authenticated ? 'delivery · repartidor' : 'delivery'),
           actions: [
+            if (authenticated) NotificationButton(api: api),
             if (authenticated)
               IconButton(
                   tooltip: 'Cerrar sesión',

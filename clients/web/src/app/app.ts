@@ -8,10 +8,19 @@ import { Tracking } from './tracking';
 import { TrackingRefresh } from './tracking-session';
 import { CardPayment } from './card-payment';
 import { LocationMap } from './location-map';
+import { NotificationCenter } from './notification-center';
 import { OtpCooldown, validCoordinates, currentCoverage, CoverageResult } from './account-controls';
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, FormsModule, MerchantWorkspace, AdminWorkspace, CardPayment, LocationMap],
+  imports: [
+    CommonModule,
+    FormsModule,
+    MerchantWorkspace,
+    AdminWorkspace,
+    CardPayment,
+    LocationMap,
+    NotificationCenter,
+  ],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -96,7 +105,6 @@ export class App implements OnInit, OnDestroy {
       'Consentimiento retirado. Tu cuenta quedó desactivada y todas tus sesiones se cerraron.',
     );
   }
-  notifications = signal<any[]>([]);
   cases = signal<any[]>([]);
   selectedCase = signal<any>(null);
   caseMessage = '';
@@ -178,15 +186,6 @@ export class App implements OnInit, OnDestroy {
     this.clearAccount();
     await this.api.resetCsrf();
     this.notice.set('Tu cuenta ha sido cerrada.');
-  }
-  async readNotification(id: string) {
-    await this.api.call('/notifications/' + id + '/read', 'POST', {});
-    this.notifications.set(await this.api.call('/notifications'));
-    this.cases.set(
-      (await this.api.call('/support/cases')).filter(
-        (item: any) => item.openedBy === this.user()?.id,
-      ),
-    );
   }
   user = signal<any>(null);
   busy = signal(false);
@@ -361,7 +360,6 @@ export class App implements OnInit, OnDestroy {
     this.selectAddress();
     this.paymentSettings = await this.api.call('/payments/settings');
     this.orders.set(await this.api.call('/orders'));
-    this.notifications.set(await this.api.call('/notifications'));
     this.cases.set(
       (await this.api.call('/support/cases')).filter(
         (item: any) => item.openedBy === this.user()?.id,
@@ -399,7 +397,6 @@ export class App implements OnInit, OnDestroy {
     this.orders.set([]);
     this.selectedOrder.set(null);
     this.delivery.set(null);
-    this.notifications.set([]);
     this.basket.set([]);
     this.quote.set(null);
     this.cartLoaded = false;
@@ -588,7 +585,6 @@ export class App implements OnInit, OnDestroy {
     this.tab.set('orders');
     await this.openOrder(order.id);
     this.orders.set(await this.api.call('/orders'));
-    this.notifications.set(await this.api.call('/notifications'));
     const consents = await this.api.call('/identity/consents');
     this.marketing = consents.find((item: any) => item.kind === 'marketing')?.accepted || false;
     this.accountName = this.user()?.displayName || '';

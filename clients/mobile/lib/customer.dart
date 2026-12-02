@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 import 'api.dart';
 import 'presentation.dart';
+import 'notifications.dart';
 
 class CustomerArea extends StatefulWidget {
   const CustomerArea({super.key, required this.api});
@@ -347,7 +348,9 @@ class _CustomerAreaState extends State<CustomerArea>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('delivery · a tu gusto')),
+      appBar: AppBar(
+          title: const Text('delivery · a tu gusto'),
+          actions: [NotificationButton(api: widget.api)]),
       bottomNavigationBar: NavigationBar(
           selectedIndex: destination,
           onDestinationSelected:

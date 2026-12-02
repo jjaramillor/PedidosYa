@@ -93,6 +93,7 @@ public static class MvpEndpoints
   api.MapPut("/support/cases/{id:guid}",async(Guid id,CaseAction r,HttpContext c,SupportService s,CancellationToken ct)=>{await s.UpdateAsync(Caller.From(c),id,r,ct);return Results.NoContent();});
   api.MapPost("/support/cases/{id:guid}/notes",async(Guid id,MessageInput r,HttpContext c,SupportService s,CancellationToken ct)=>{await s.NoteAsync(Caller.From(c),id,r.Message,ct);return Results.NoContent();});
   api.MapGet("/notifications",async(HttpContext c,NotificationService s,CancellationToken ct)=>Results.Ok(await s.ListAsync(Caller.From(c).Id,ct)));
+  api.MapPost("/notifications/read",async(ReadNotifications r,HttpContext c,NotificationService s,CancellationToken ct)=>{await s.ReadManyAsync(Caller.From(c).Id,r.Ids,ct);return Results.NoContent();});
   api.MapPost("/notifications/{id:guid}/read",async(Guid id,HttpContext c,NotificationService s,CancellationToken ct)=>{await s.ReadAsync(Caller.From(c).Id,id,ct);return Results.NoContent();});
   api.MapGet("/admin/zones",async(HttpContext c,ConfigurationService s,CancellationToken ct)=>{Caller.From(c).RequirePermission("configuration.manage");return Results.Ok(await s.ZonesAsync(ct));});
   api.MapPost("/admin/zones",async(SaveZone r,HttpContext c,ConfigurationService s,CancellationToken ct)=>Results.Ok(new{Id=await s.SaveAsync(Caller.From(c),Guid.CreateVersion7(),r,ct)}));

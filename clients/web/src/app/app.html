@@ -49,6 +49,9 @@
   </nav>
 </header>
 <main id="contenido" [attr.aria-busy]="busy()">
+  @if (user()) {
+    <notification-center />
+  }
   @if (error()) {
     <p role="alert" class="error">{{ error() }}</p>
   }
@@ -395,17 +398,6 @@
           <label>Escribe CERRAR para confirmar<input [(ngModel)]="closeConfirmation" /></label
           ><button class="secondary" (click)="run(closeAccount.bind(this))">Cerrar cuenta</button>
         </details>
-        <h2>Notificaciones</h2>
-        @for (item of notifications(); track item.id) {
-          <p>
-            <strong>{{ item.title }}</strong> · {{ item.body }}
-          </p>
-          @if (!item.read) {
-            <button class="secondary" (click)="run(readNotification.bind(this, item.id))">
-              Marcar leída
-            </button>
-          }
-        }
         <h2>Direcciones de entrega</h2>
         @for (item of addresses(); track item.id) {
           <p>

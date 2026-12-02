@@ -1,0 +1,62 @@
+:host {
+  display: block;
+}
+.notification-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 16px;
+}
+.panel {
+  border: 1px solid #d8e0da;
+  border-radius: 16px;
+  padding: 20px;
+  margin-bottom: 24px;
+  background: white;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+button {
+  font: inherit;
+  border: 1px solid #c8d3cb;
+  border-radius: 10px;
+  padding: 10px 16px;
+  background: #203b30;
+  color: white;
+  cursor: pointer;
+}
+button.secondary {
+  background: white;
+  color: #203b30;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button:focus-visible {
+  outline: 3px solid #df673f;
+  outline-offset: 3px;
+}
+.notification-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  border-bottom: 1px solid #d8e0da;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.notification-item h3 {
+  margin: 0;
+}
+.notification-unread {
+  border-left: 3px solid #df673f;
+  background: #faf8f2;
+}
+.error {
+  color: #882510;
+}

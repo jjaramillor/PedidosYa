@@ -4,6 +4,7 @@ using Npgsql;
 using static Delivery.BuildingBlocks.ModuleSql;
 namespace Delivery.Modules.Notifications;
 public interface IOrderEmailSender {Task SendAsync(Guid user,string title,string body,CancellationToken ct);}
+public sealed record ReadNotifications(Guid[] Ids);
 public sealed class NotificationService(NpgsqlDataSource source,IOrderDirectory orders,IMerchantDirectory merchants,IDispatchDirectory dispatch):IModuleMigration
 {
  public Task ApplyAsync(CancellationToken ct)=>MigrateAsync(source,typeof(NotificationService).Assembly,"notifications-001","Delivery.Modules.Notifications.Infrastructure.001.sql",ct);
@@ -28,6 +29,12 @@ public sealed class NotificationService(NpgsqlDataSource source,IOrderDirectory 
   await using var reader=await query.ExecuteReaderAsync(ct);var list=new List<object>();while(await reader.ReadAsync(ct))list.Add(new{Id=reader.GetGuid(0),OrderId=reader.GetGuid(1),Title=reader.GetString(2),Body=reader.GetString(3),CreatedAt=reader.GetDateTime(4),Read=!reader.IsDBNull(5)});return list.ToArray();
  }
  public async Task ReadAsync(Guid user,Guid id,CancellationToken ct)
- {await using var db=await source.OpenConnectionAsync(ct);await ExecuteAsync(db,null,"UPDATE notifications.messages SET read_at=now() WHERE id=@id AND user_id=@user",ct,("id",id),("user",user));}
+ {await ReadManyAsync(user,[id],ct);}
+ public async Task ReadManyAsync(Guid user,Guid[] ids,CancellationToken ct)
+ {
+  Guard.Require(ids is {Length:>0 and <=100}&&ids.All(id=>id!=Guid.Empty),"invalid_notification_ids","Selecciona entre 1 y 100 notificaciones válidas.");
+  await using var db=await source.OpenConnectionAsync(ct);
+  await ExecuteAsync(db,null,"UPDATE notifications.messages SET read_at=now() WHERE id=ANY(@ids) AND user_id=@user AND read_at IS NULL",ct,("ids",ids),("user",user));
+ }
 }
 
