@@ -205,6 +205,106 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets(
+      'Android tracking survives pause, retries a temporary read failure and stops on terminal state',
+      (tester) async {
+    const channel = MethodChannel('delivery/tracking');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (_) async => true);
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+    final api = StreamingLocationApi()..state = 'in_transit';
+    final positions = StreamController<Position>.broadcast();
+    await tester.pumpWidget(MaterialApp(
+        home: CourierHome(
+            api: api,
+            positionProvider: () async => Position(
+                latitude: -12.04,
+                longitude: -77.04,
+                timestamp: DateTime.now(),
+                accuracy: 1,
+                altitude: 0,
+                altitudeAccuracy: 1,
+                heading: 0,
+                headingAccuracy: 1,
+                speed: 0,
+                speedAccuracy: 1),
+            positionStreamProvider: () => positions.stream)));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Pedido order-1'), 300);
+    await tester.tap(find.text('Pedido order-1'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+        find.text('Continuar al bloquear la pantalla'), 150,
+        scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+        find.text('Compartir ubicación durante esta entrega'), 150,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Compartir ubicación durante esta entrega'));
+    await tester.pumpAndSettle();
+    expect(api.locations, 1);
+    expect(positions.hasListener, isTrue);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    api.failRead = true;
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pumpAndSettle();
+    expect(api.locations, 1);
+    expect(positions.hasListener, isTrue);
+    api.failRead = false;
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pumpAndSettle();
+    expect(api.locations, 2);
+    api.state = 'delivered';
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pumpAndSettle();
+    expect(api.locations, 2);
+    expect(positions.hasListener, isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(const SizedBox());
+    await positions.close();
+  });
+  testWidgets('Android notification denial never starts the position stream',
+      (tester) async {
+    const channel = MethodChannel('delivery/tracking');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (_) async => false);
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+    final api = StreamingLocationApi()..state = 'in_transit';
+    var started = false;
+    await tester.pumpWidget(MaterialApp(
+        home: CourierHome(
+            api: api,
+            positionStreamProvider: () {
+              started = true;
+              return const Stream<Position>.empty();
+            })));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Pedido order-1'), 300);
+    await tester.tap(find.text('Pedido order-1'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+        find.text('Continuar al bloquear la pantalla'), 150,
+        scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+        find.text('Compartir ubicación durante esta entrega'), 150,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Compartir ubicación durante esta entrega'));
+    await tester.pumpAndSettle();
+    expect(started, isFalse);
+    expect(api.locations, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets(
       'Support resolution is selected for the open delivery from stored cases',
       (tester) async {
     final api = CourierApi()
@@ -382,6 +482,23 @@ class CourierApi extends DeliveryApi {
       '/deliveries/order-1' => {'state': state},
       _ => throw StateError('Unexpected request: $path')
     };
+  }
+}
+
+class StreamingLocationApi extends CourierApi {
+  int locations = 0;
+  bool failRead = false;
+  @override
+  Future<dynamic> call(String path,
+      {String method = 'GET', Object? body, bool retry = true}) async {
+    if (path == '/deliveries/order-1' && failRead) {
+      throw DeliveryApiException(503, 'Temporalmente no disponible');
+    }
+    if (path == '/deliveries/order-1/location') {
+      locations++;
+      return null;
+    }
+    return super.call(path, method: method, body: body, retry: retry);
   }
 }
 

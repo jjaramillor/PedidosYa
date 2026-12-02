@@ -130,3 +130,17 @@ Resultados actuales: 12 pruebas de integración MVP aprobadas contra PostGIS/Red
 APK debug compilado e instalado en el emulador: `.artifacts/mobile/Delivery-emulator-incidencias-debug.apk`. SHA-256: `32e8baff9a6d1ec45a15fd03de4b57a5a3214fbcd04093e62dc00e12d9220fc3`. Log de compilación: `D:/Development/PedidosYa/temp/mvp-incidencias-build.log`.
 
 El bloqueo del PIN no tiene un botón de desbloqueo en este cambio: abrir un caso solicita intervención, no restablece los intentos. Las devoluciones verificadas no tenían un cobro capturado previamente; el reembolso tras captura requiere su propio escenario. Permanecen pendientes la aceptación manual de estas excepciones por interfaces simultáneas, el dispositivo físico y los proveedores reales.
+
+## Seguimiento Android con notificación: implementación del 2 de diciembre de 2026
+
+El detalle de entrega permite activar «Continuar al bloquear la pantalla» antes de compartir ubicación. Usa el servicio de primer plano de `geolocator_android` 4.6.1, ya instalado, con notificación persistente y bloqueo de suspensión durante el seguimiento. El puente Android solicita notificaciones cuando corresponde y comprueba que la aplicación y el canal de seguimiento puedan mostrarlas. No solicita acceso permanente a ubicación. El diseño sigue el [modelo de ubicación mediante servicio de primer plano de Android](https://developer.android.com/develop/sensors-and-location/location/permissions#foreground).
+
+Los envíos conservan un intervalo de 20 segundos y revalidan asignación/estado antes de publicar. Solo hay una solicitud de ubicación en curso; un identificador de ejecución impide que una respuesta anterior reactive otro seguimiento. Las posiciones del flujo sustituyen la última posición en memoria, sin cola en disco. No se envían posiciones de más de dos minutos. Los fallos temporales permiten reintentar; dos minutos sin poder confirmar la entrega detienen el seguimiento hasta que el repartidor lo active de nuevo.
+
+Cambiar de pedido, entrar al área de cliente, cerrar sesión, completar/devolver entrega o terminar el flujo cancela temporizador y suscripción. Una sesión o entrega revocada detiene los envíos. El modo anterior, solo con la app abierta, se conserva como opción predeterminada y se detiene al pasar a segundo plano.
+
+Análisis Flutter sin observaciones y 38 pruebas aprobadas. Las nuevas comprobaciones simulan permiso de notificaciones, flujo de posiciones y pausa de la app; verifican reintento tras HTTP 503, parada ante estado terminal y ausencia de inicio si se deniega el aviso. Se conserva la regresión de rechazo GPS tardío después de completar la entrega.
+
+APK debug compilado e instalado en el emulador: `.artifacts/mobile/Delivery-emulator-tracking-debug.apk`. El manifiesto combinado contiene los permisos de servicio de ubicación/notificaciones y el servicio Geolocator de tipo `location`. El APK y los registros de compilación locales no se incorporan a Git.
+
+Esto no acredita aún recepción real con pantalla bloqueada, permisos del sistema, batería ni supervivencia del proceso en Android físico. El plugin no crea un motor Flutter independiente: si Android cierra la aplicación no se promete seguimiento ni reinicio automático. F3-04 y F4-01 permanecen abiertos. La retención del historial de entregas existente es de 24 horas; aceptar esa política y revisar la última ubicación de disponibilidad siguen pendientes.

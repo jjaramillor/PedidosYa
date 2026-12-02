@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
@@ -25,10 +27,12 @@ class CourierHome extends StatefulWidget {
       this.api,
       this.now,
       this.positionProvider,
+      this.positionStreamProvider,
       this.photoProvider});
   final DeliveryApi? api;
   final DateTime Function()? now;
   final Future<Position> Function()? positionProvider;
+  final Stream<Position> Function()? positionStreamProvider;
   final Future<String?> Function(ImageSource)? photoProvider;
   @override
   State<CourierHome> createState() => _CourierHomeState();
@@ -58,6 +62,29 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
   Map<String, dynamic>? order;
   Map<String, dynamic>? fulfillment;
   Timer? gps;
+  StreamSubscription<Position>? backgroundPositions;
+  Future<void> trackingShutdown = Future<void>.value();
+  Position? latestTrackingPosition;
+  DateTime? lastTrackingValidation;
+  bool backgroundTracking = false;
+  bool sendingLocation = false;
+  int trackingEpoch = 0;
+  String? trackingMessage;
+  bool get androidTracking =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  void stopTracking() {
+    trackingEpoch++;
+    gps?.cancel();
+    gps = null;
+    final subscription = backgroundPositions;
+    if (subscription != null) trackingShutdown = subscription.cancel();
+    backgroundPositions = null;
+    latestTrackingPosition = null;
+    lastTrackingValidation = null;
+    trackedOrder = null;
+    trackingMessage = null;
+  }
+
   Timer? offerExpiry;
   String? trackedOrder;
   bool available = false;
@@ -154,7 +181,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
   @override
   void dispose() {
     offerExpiry?.cancel();
-    gps?.cancel();
+    stopTracking();
     WidgetsBinding.instance.removeObserver(this);
     api.dispose();
     scroll.dispose();
@@ -168,10 +195,8 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) {
-      gps?.cancel();
-      gps = null;
-      trackedOrder = null;
+    if (state != AppLifecycleState.resumed && !backgroundTracking) {
+      stopTracking();
     }
   }
 
@@ -197,9 +222,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
     } catch (exception) {
       if (mounted) {
         if (exception is DeliveryApiException && exception.statusCode == 401) {
-          gps?.cancel();
-          gps = null;
-          trackedOrder = null;
+          stopTracking();
           authenticated = false;
           available = false;
           order = null;
@@ -313,9 +336,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
 
   Future<void> open(String id) async {
     if (order?['id'] != id) {
-      gps?.cancel();
-      gps = null;
-      trackedOrder = null;
+      stopTracking();
       evidence = null;
       cashCollected = false;
       supportRequested = false;
@@ -342,9 +363,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
       'reason': reason.text.trim()
     });
     if (['delivered', 'returned', 'cancelled'].contains(state)) {
-      gps?.cancel();
-      gps = null;
-      trackedOrder = null;
+      stopTracking();
       evidence = null;
     }
     pin.clear();
@@ -391,16 +410,22 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> sendLocation(String id) async {
+  Future<void> sendLocation(String id, int epoch) async {
     final fresh = await api.call('/deliveries/$id');
+    if (trackedOrder != id || trackingEpoch != epoch) return;
     if (!['assigned', 'arrived', 'picked_up', 'in_transit', 'incident']
         .contains(fresh['state'])) {
-      gps?.cancel();
-      gps = null;
-      trackedOrder = null;
+      stopTracking();
       return;
     }
-    final point = await position();
+    lastTrackingValidation = api.serverNow;
+    final point =
+        backgroundTracking ? latestTrackingPosition : await position();
+    if (point == null || trackedOrder != id || trackingEpoch != epoch) return;
+    if (backgroundTracking &&
+        api.serverNow.difference(point.timestamp).inSeconds > 120) {
+      throw Exception('Esperando una ubicación GPS reciente.');
+    }
     await api.call('/deliveries/$id/location',
         method: 'POST',
         body: {'latitude': point.latitude, 'longitude': point.longitude});
@@ -408,19 +433,98 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
 
   Future<void> startTracking() async {
     final id = order!['id'] as String;
-    await sendLocation(id);
+    stopTracking();
+    final epoch = trackingEpoch;
+    await trackingShutdown;
+    if (!mounted || epoch != trackingEpoch) return;
+    if (backgroundTracking && androidTracking) {
+      final granted = await const MethodChannel('delivery/tracking')
+          .invokeMethod<bool>('ensureNotifications');
+      if (granted != true) {
+        throw Exception(
+            'Activa las notificaciones para mostrar el aviso de ubicación. También puedes usar seguimiento solo con la app abierta.');
+      }
+      latestTrackingPosition = await position();
+      if (!mounted || epoch != trackingEpoch) return;
+      backgroundPositions = (widget.positionStreamProvider?.call() ??
+              Geolocator.getPositionStream(
+                  locationSettings: AndroidSettings(
+                      accuracy: LocationAccuracy.high,
+                      distanceFilter: 0,
+                      intervalDuration: const Duration(seconds: 20),
+                      foregroundNotificationConfig:
+                          const ForegroundNotificationConfig(
+                        notificationTitle: 'Delivery · ubicación compartida',
+                        notificationText:
+                            'Entrega activa. Abre Delivery para detener la ubicación.',
+                        notificationChannelName: 'Seguimiento de entrega',
+                        enableWakeLock: true,
+                        setOngoing: true,
+                      ))))
+          .listen((point) {
+        if (trackingEpoch == epoch) latestTrackingPosition = point;
+      }, onError: (Object exception) {
+        if (trackingEpoch != epoch) return;
+        stopTracking();
+        if (mounted) {
+          setState(() => error =
+              'Ubicación detenida. Comprueba el GPS y vuelve a activar el seguimiento.');
+        }
+      }, onDone: () {
+        if (trackingEpoch != epoch) return;
+        stopTracking();
+        if (mounted) {
+          setState(() => error =
+              'El seguimiento se interrumpió. Vuelve a activarlo desde la entrega.');
+        }
+      });
+    }
+    if (!mounted || epoch != trackingEpoch) return;
     trackedOrder = id;
-    gps?.cancel();
+    try {
+      await sendLocation(id, epoch);
+    } catch (_) {
+      stopTracking();
+      rethrow;
+    }
+    if (trackedOrder != id || trackingEpoch != epoch) return;
+    trackingMessage = 'Ubicación compartida durante esta entrega.';
     gps = Timer.periodic(const Duration(seconds: 20), (_) async {
-      if (busy || trackedOrder != id) return;
+      if (busy ||
+          sendingLocation ||
+          trackedOrder != id ||
+          trackingEpoch != epoch) return;
+      sendingLocation = true;
       try {
-        await sendLocation(id);
+        await sendLocation(id, epoch);
+        if (trackingEpoch == epoch && trackedOrder == id) {
+          trackingMessage = 'Ubicación actualizada.';
+        }
       } catch (exception) {
-        if (busy || trackedOrder != id) return;
-        gps?.cancel();
-        gps = null;
-        trackedOrder = null;
-        if (mounted) setState(() => error = exception.toString());
+        if (trackedOrder != id || trackingEpoch != epoch) return;
+        if (exception is DeliveryApiException &&
+            [401, 403, 404, 409].contains(exception.statusCode)) {
+          stopTracking();
+          if (mounted) {
+            setState(() => error =
+                'Seguimiento detenido: la entrega o la sesión ya no está activa.');
+          }
+        } else {
+          if (lastTrackingValidation != null &&
+              api.serverNow.difference(lastTrackingValidation!).inSeconds >=
+                  120) {
+            stopTracking();
+            if (mounted) {
+              setState(() => error =
+                  'Ubicación detenida al no poder confirmar la entrega. Recupera la conexión y actívala de nuevo.');
+            }
+          } else {
+            trackingMessage =
+                'Sin actualización. Reintentaremos en 20 segundos; no se guardan recorridos sin conexión.';
+          }
+        }
+      } finally {
+        sendingLocation = false;
       }
       if (mounted) setState(() {});
     });
@@ -454,9 +558,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                   onPressed: busy
                       ? null
                       : () => run(() async {
-                            gps?.cancel();
-                            gps = null;
-                            trackedOrder = null;
+                            stopTracking();
                             try {
                               await api.logout();
                             } finally {
@@ -596,9 +698,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                           onPressed: busy
                               ? null
                               : () {
-                                  gps?.cancel();
-                                  gps = null;
-                                  trackedOrder = null;
+                                  stopTracking();
                                   Navigator.push(
                                       context,
                                       MaterialPageRoute(
@@ -821,6 +921,24 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                             'incident': 'Reportar incidencia',
                             'returned': 'Confirmar devolución'
                           }[action]!)),
+                    if (androidTracking &&
+                        [
+                          'assigned',
+                          'arrived',
+                          'picked_up',
+                          'in_transit',
+                          'incident'
+                        ].contains(fulfillment!['state']))
+                      SwitchListTile.adaptive(
+                          title:
+                              const Text('Continuar al bloquear la pantalla'),
+                          subtitle: const Text(
+                              'Muestra una notificación mientras compartes tu ubicación. Puede aumentar el consumo de batería.'),
+                          value: backgroundTracking,
+                          onChanged: busy || gps != null
+                              ? null
+                              : (value) =>
+                                  setState(() => backgroundTracking = value)),
                     if ([
                       'assigned',
                       'arrived',
@@ -833,9 +951,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                               ? null
                               : () => run(() async {
                                     if (gps != null) {
-                                      gps?.cancel();
-                                      gps = null;
-                                      trackedOrder = null;
+                                      stopTracking();
                                     } else {
                                       await startTracking();
                                     }
@@ -843,8 +959,10 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                           child: Text(gps == null
                               ? 'Compartir ubicación durante esta entrega'
                               : 'Detener ubicación')),
-                    const Text(
-                        'La ubicación se comparte solo con la app abierta y durante una entrega activa.'),
+                    if (trackingMessage != null) Text(trackingMessage!),
+                    Text(backgroundTracking && androidTracking
+                        ? 'Comparte solo durante la entrega activa. Detén el seguimiento desde esta pantalla o desde los controles del sistema. Si Android cierra la app, tendrás que activarlo de nuevo.'
+                        : 'La ubicación se comparte solo con la app abierta y durante una entrega activa.'),
                     OutlinedButton.icon(
                         onPressed: busy || supportRequested
                             ? null
