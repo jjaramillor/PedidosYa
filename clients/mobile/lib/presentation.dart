@@ -122,6 +122,14 @@ String deliveryStateLabel(String state) =>
       'ready': 'Listo para retiro',
       'closed': 'Completado',
       'cancelled': 'Cancelado',
+      'payment_pending': 'Pago pendiente',
       'pending_payment': 'Pago pendiente',
     }[state] ??
     state;
+
+String localMoment(dynamic value) {
+  final date = DateTime.tryParse(value.toString())?.toLocal();
+  if (date == null) return '';
+  String two(int part) => part.toString().padLeft(2, '0');
+  return '${two(date.day)}/${two(date.month)}/${date.year} ${two(date.hour)}:${two(date.minute)}';
+}

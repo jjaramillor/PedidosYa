@@ -6,6 +6,9 @@ import 'api.dart';
 import 'presentation.dart';
 import 'notifications.dart';
 import 'address_book.dart';
+import 'account.dart';
+import 'support_inbox.dart';
+import 'order_history.dart';
 
 class CustomerArea extends StatefulWidget {
   const CustomerArea({super.key, required this.api});
@@ -37,10 +40,12 @@ class _CustomerAreaState extends State<CustomerArea>
   dynamic settings;
   Timer? polling;
   bool refreshing = false;
+  int orderVersion = 0;
   double radius = 5;
   int minimumRating = 0;
   String? coverageName;
   String? checkoutId;
+  String? cancellationOrder, cancellationOperation, cancellationReason;
   String money(dynamic value) => 'S/ ${(value / 100).toStringAsFixed(2)}';
   @override
   void initState() {
@@ -51,6 +56,7 @@ class _CustomerAreaState extends State<CustomerArea>
 
   @override
   void dispose() {
+    orderVersion++;
     polling?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     search.dispose();
@@ -144,7 +150,8 @@ class _CustomerAreaState extends State<CustomerArea>
     branches = await widget.api.call('/catalog/search?$query');
   }
 
-  Future<Map<String, String>?> form(String title, List<String> labels) async {
+  Future<Map<String, String>?> form(String title, List<String> labels,
+      {String actionLabel = 'Guardar'}) async {
     final controllers = {
       for (final label in labels) label: TextEditingController()
     };
@@ -168,7 +175,7 @@ class _CustomerAreaState extends State<CustomerArea>
                             for (final entry in controllers.entries)
                               entry.key: entry.value.text.trim()
                           }),
-                      child: const Text('Guardar'))
+                      child: Text(actionLabel))
                 ]));
     for (final controller in controllers.values) {
       controller.dispose();
@@ -314,16 +321,20 @@ class _CustomerAreaState extends State<CustomerArea>
   }
 
   Future<void> openOrder(String id) async {
-    order = await widget.api.call('/orders/$id');
-    try {
-      delivery = await widget.api.call('/deliveries/$id');
-    } catch (_) {
-      delivery = null;
-    }
+    final version = ++orderVersion;
     polling?.cancel();
+    polling = null;
+    final selected = await widget.api.call('/orders/$id');
+    dynamic fulfillment;
+    try {
+      fulfillment = await widget.api.call('/deliveries/$id');
+    } catch (_) {/* Not assigned yet. */}
+    if (!mounted || version != orderVersion) return;
+    order = selected;
+    delivery = fulfillment;
     if (!['closed', 'cancelled', 'returned'].contains(order['state'])) {
       polling = Timer.periodic(const Duration(seconds: 10), (_) async {
-        if (busy || refreshing) return;
+        if (busy || refreshing || version != orderVersion) return;
         refreshing = true;
         try {
           final fresh = await widget.api.call('/orders/$id');
@@ -331,18 +342,21 @@ class _CustomerAreaState extends State<CustomerArea>
           try {
             fulfillment = await widget.api.call('/deliveries/$id');
           } catch (_) {}
-          if (mounted) {
+          if (mounted && version == orderVersion) {
             setState(() {
               order = fresh;
               delivery = fulfillment;
             });
           }
-          if (['closed', 'cancelled', 'returned'].contains(fresh['state'])) {
+          if (version == orderVersion &&
+              ['closed', 'cancelled', 'returned'].contains(fresh['state'])) {
             polling?.cancel();
             polling = null;
           }
         } catch (exception) {
-          if (mounted) setState(() => error = exception.toString());
+          if (mounted && version == orderVersion) {
+            setState(() => error = exception.toString());
+          }
         } finally {
           refreshing = false;
         }
@@ -373,11 +387,59 @@ class _CustomerAreaState extends State<CustomerArea>
     });
   }
 
+  Future<void> cancelOrder() async {
+    final id = order['id'] as String;
+    final input = await form('Cancelar pedido', ['Motivo de cancelación'],
+        actionLabel: 'Continuar');
+    if (input == null || !mounted) return;
+    final reason = input['Motivo de cancelación']!.trim();
+    if (reason.isEmpty || reason.length > 500) {
+      throw Exception('Indica un motivo de hasta 500 caracteres.');
+    }
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('¿Confirmar cancelación?'),
+                content: const Text(
+                    'El pedido no podrá reabrirse. La cancelación depende de que el restaurante todavía no lo haya aceptado.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Conservar pedido')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Confirmar cancelación'))
+                ]));
+    if (confirmed != true || !mounted) return;
+    if (cancellationOrder != id || cancellationReason != reason) {
+      cancellationOrder = id;
+      cancellationReason = reason;
+      cancellationOperation = const Uuid().v4();
+    }
+    Object? failure;
+    try {
+      await widget.api.call('/orders/$id/actions', method: 'POST', body: {
+        'operationId': cancellationOperation,
+        'state': 'cancelled',
+        'reason': reason
+      });
+    } catch (exception) {
+      failure = exception;
+    }
+    await openOrder(id);
+    orders = await widget.api.call('/orders');
+    if (failure != null && order['state'] != 'cancelled') throw failure;
+    cancellationOperation = null;
+    cancellationOrder = null;
+    cancellationReason = null;
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(
-          title: const Text('delivery · a tu gusto'),
-          actions: [NotificationButton(api: widget.api)]),
+      appBar: AppBar(title: const Text('delivery · a tu gusto'), actions: [
+        AccountButton(api: widget.api),
+        NotificationButton(api: widget.api)
+      ]),
       bottomNavigationBar: NavigationBar(
           selectedIndex: destination,
           onDestinationSelected:
@@ -644,6 +706,22 @@ class _CustomerAreaState extends State<CustomerArea>
                     Text(
                         'Estado: ${deliveryStateLabel(order['state'] as String)}'),
                     Text('Destino: ${order['quote']['address']['street']}'),
+                    OutlinedButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () => Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                    builder: (_) => OrderHistory(
+                                        api: widget.api,
+                                        orderId: order['id']))),
+                        icon: const Icon(Icons.history),
+                        label: const Text('Historial del pedido')),
+                    if (['payment_pending', 'confirmed']
+                        .contains(order['state']))
+                      OutlinedButton(
+                          onPressed: busy ? null : () => run(cancelOrder),
+                          child: const Text('Cancelar pedido')),
                     if (delivery?['deliveryPin'] != null)
                       Text('Código de entrega: ${delivery['deliveryPin']}',
                           style: const TextStyle(
@@ -657,7 +735,17 @@ class _CustomerAreaState extends State<CustomerArea>
                               const Text('Valorar restaurante y repartidor')),
                     OutlinedButton(
                         onPressed: busy ? null : () => run(support),
-                        child: const Text('Solicitar ayuda'))
+                        child: const Text('Solicitar ayuda')),
+                    OutlinedButton(
+                        onPressed: busy
+                            ? null
+                            : () => Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                    builder: (_) => SupportInbox(
+                                        api: widget.api,
+                                        orderId: order['id']))),
+                        child: const Text('Ver solicitudes de este pedido')),
                   ]
                 ],
               ])));

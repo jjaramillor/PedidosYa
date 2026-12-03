@@ -57,6 +57,7 @@ public static class IdentityModule
         group.MapPost("/sessions/refresh", async (RefreshSession request, SessionService service, HttpContext context, CancellationToken ct) =>
             Results.Ok(await service.RefreshAsync(request, context.TraceIdentifier, ct))).RequireRateLimiting("otp");
         group.MapGet("/sessions", async (SessionService service, ClaimsPrincipal user, CancellationToken ct) => Results.Ok(await service.ListAsync(UserId(user), ct))).RequireAuthorization();
+        group.MapGet("/session", (ClaimsPrincipal user) => Results.Ok(new { SessionId = SessionId(user) })).RequireAuthorization();
         group.MapDelete("/sessions/{id:guid}", async (Guid id, SessionService service, HttpContext context, CancellationToken ct) =>
         { await service.LogoutAsync(UserId(context.User), id, context.TraceIdentifier, ct); return Results.NoContent(); }).RequireAuthorization();
         group.MapPost("/logout", async (SessionService service, HttpContext context, CancellationToken ct) =>

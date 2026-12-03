@@ -32,6 +32,29 @@ public sealed class EpicOneIntegrationTests(IntegrationFixture fixture) : IClass
         return await Use<IdentityService, AuthSession>(s => s.VerifyAsync(new(challenge.ChallengeId, fixture.Sender.Codes[email]), "test", Ct));
     }
     private void Bearer(AuthSession session) => fixture.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+    [Fact]
+    public async Task Current_session_metadata_is_authenticated_and_matches_each_device()
+    {
+        await fixture.ResetAsync();
+        using var anonymous=fixture.Factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync("/api/v1/identity/session")).StatusCode);
+        var first=await Register();
+        // Age the consumed challenge rather than issuing an HTTP JWT in the future.
+        await using(var age=fixture.Source.CreateCommand("UPDATE identity.otp_challenges SET created_at=created_at-interval '61 seconds' WHERE email=@email"))
+        {age.Parameters.AddWithValue("email",first.User.Email);await age.ExecuteNonQueryAsync();}
+        var challenge=await Use<IdentityService,OtpChallenge>(s=>s.RequestAsync(new(first.User.Email,"",false,"login",false,"Tablet"),"test",Ct));
+        await Drain();
+        var second=await Use<IdentityService,AuthSession>(s=>s.VerifyAsync(new(challenge.ChallengeId,fixture.Sender.Codes[first.User.Email]),"test",Ct));
+        foreach(var session in new[]{first,second})
+        {
+            Bearer(session);
+            var current=await fixture.Client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/identity/session");
+            Assert.Equal(session.SessionId,current.GetProperty("sessionId").GetGuid());
+        }
+        Bearer(first);Assert.Equal(HttpStatusCode.NoContent,(await fixture.Client.DeleteAsync("/api/v1/identity/sessions/"+second.SessionId)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await fixture.Client.GetAsync("/api/v1/identity/session")).StatusCode);
+        Bearer(second);Assert.Equal(HttpStatusCode.Unauthorized,(await fixture.Client.GetAsync("/api/v1/identity/session")).StatusCode);
+    }
     private async Task<AuthSession> Admin()
     {
         var session = await Register("admin@example.test");

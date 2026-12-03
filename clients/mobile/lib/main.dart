@@ -11,6 +11,8 @@ import 'offers.dart';
 import 'customer.dart';
 import 'presentation.dart';
 import 'notifications.dart';
+import 'account.dart';
+import 'order_history.dart';
 
 void main() => runApp(const DeliveryApp());
 
@@ -550,6 +552,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
       appBar: AppBar(
           title: Text(authenticated ? 'delivery · repartidor' : 'delivery'),
           actions: [
+            if (authenticated) AccountButton(api: api),
             if (authenticated) NotificationButton(api: api),
             if (authenticated)
               IconButton(
@@ -864,6 +867,16 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                         style: const TextStyle(
                             fontSize: 22, fontWeight: FontWeight.bold)),
                     Text('Destino: ${order!['quote']['address']['street']}'),
+                    OutlinedButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () => Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                    builder: (_) => OrderHistory(
+                                        api: api, orderId: order!['id']))),
+                        icon: const Icon(Icons.history),
+                        label: const Text('Historial del pedido')),
                     Text(
                         'Estado: ${deliveryStateLabel(fulfillment!['state'] as String)}'),
                     OutlinedButton(

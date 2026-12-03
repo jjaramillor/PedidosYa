@@ -1,6 +1,6 @@
 # TODO del MVP
 
-Control de trabajo actualizado el 2 de diciembre de 2026. Fuente de alcance: las 44 funcionalidades con Entrega = MVP de la sección 7 del documento original, incluyendo las tres «Debería».
+Control de trabajo actualizado el 3 de diciembre de 2026. Fuente de alcance: las 44 funcionalidades con Entrega = MVP de la sección 7 del documento original, incluyendo las tres «Debería».
 
 Una casilla marcada significa que la tarea concreta dispone de evidencia. No equivale a aceptación de todo su dominio ni a autorización de producción. Las funcionalidades de la última sección se marcan únicamente cuando su aceptación integral está documentada.
 
@@ -82,6 +82,16 @@ Validación del bloque de cocina del 2 de diciembre: compilación Angular, 15 co
 - [x] UX-14 Cambiar o gestionar el destino invalida cotización e intención de checkout, cierra el catálogo previo y vuelve a consultar cobertura. Si se elimina la dirección elegida, selecciona otra guardada o exige elegir una antes de cotizar. Revisión visual Android y aceptación integral CLI-001/002/003 pendientes.
 
 Bloque móvil del 2 de diciembre: análisis sin observaciones, 36 pruebas Flutter aprobadas y APK debug actualizado e instalado en el emulador. Se cubren edición sin GPS, bloqueo fuera de cobertura, reintento con ID estable, confirmación de eliminación, envío de filtros e invalidación de resultados. No acredita permisos/GPS de dispositivo físico ni revisión visual nativa.
+
+## Cinco funciones móviles: 3 de diciembre de 2026
+
+- [x] MOB-01 Editar el nombre del perfil desde Mi cuenta, con validación, persistencia y lectura posterior. Disponible para cliente y repartidor.
+- [x] MOB-02 Consultar sesiones/dispositivos y cerrar otra sesión con confirmación. Nuevo GET autenticado `/identity/session` identifica la sesión actual; no permite confundirla con otra al revocar. La sesión actual se cierra mediante el control principal existente.
+- [x] MOB-03 Consultar solicitudes de soporte propias, filtrar por pedido, leer respuestas y enviar mensajes en casos abiertos/en investigación. Actualización periódica con pantalla abierta; casos resueltos/cerrados de solo lectura. Ante envío incierto conserva el borrador y pide revisar la conversación; no reenvía automáticamente ni promete idempotencia de notas.
+- [x] MOB-04 Consultar historial de estados del pedido desde cliente/repartidor, con etapa legible, fecha local y motivo registrado; permisos conservados en el endpoint existente.
+- [x] MOB-05 Cancelar pedidos del cliente en pago pendiente/confirmado, con motivo y confirmación. El servidor decide la ventana válida. Conserva clave de intención mientras permanece en la página y consulta estado tras respuesta incierta; descarta lecturas antiguas del seguimiento para que no reviertan el estado visible.
+
+Validación: análisis Flutter sin observaciones, 43 pruebas móviles y 24 de identidad/backend aprobadas (`TestResults/mobile-session-metadata.trx`). APK debug actualizado e instalado en el emulador: `.artifacts/mobile/Delivery-emulator-five-functional-debug.apk`. Las cinco tareas tienen comprobación automatizada; la revisión visual de las nuevas pantallas y la aceptación integral de sus funcionalidades permanecen pendientes.
 
 ## F2 Finanzas y compensaciones
 
