@@ -14,6 +14,7 @@ execFileSync(process.execPath, [
   path.join(web, 'src/app/account-controls.ts'),
   path.join(web, 'src/app/kitchen-queue.ts'),
   path.join(web, 'src/app/merchant-catalog.ts'),
+  path.join(web, 'src/app/coupon-controls.ts'),
   '--target',
   'ES2022',
   '--module',
@@ -25,6 +26,52 @@ execFileSync(process.execPath, [
 ]);
 const { TrackingSession, TrackingRefresh } = require(path.join(output, 'tracking-session.js'));
 const { acceptanceSeconds, kitchenQueue } = require(path.join(output, 'kitchen-queue.js'));
+const { couponPayload, couponStatus, localCouponDate } = require(
+  path.join(output, 'coupon-controls.js'),
+);
+test('coupon editor preserves date instants and converts money percentages and scope', () => {
+  const value = '2026-12-13T13:14:15.123Z';
+  assert.equal(new Date(localCouponDate(value)).toISOString(), value);
+  const draft = {
+    code: ' promo ',
+    branchId: 'branch',
+    startsAt: localCouponDate(value),
+    endsAt: localCouponDate('2026-12-14T13:14:15.123Z'),
+    minimumOrder: 25.5,
+    discountPercent: 12.5,
+    maximumDiscount: 10.25,
+    totalLimit: 10,
+    perCustomerLimit: 1,
+    merchantFunded: true,
+    active: true,
+  };
+  const body = couponPayload(draft, ' motivo ');
+  assert.equal(body.code, 'PROMO');
+  assert.equal(body.branchId, 'branch');
+  assert.equal(body.minimumOrder, 2550);
+  assert.equal(body.discountBasisPoints, 1250);
+  assert.equal(body.maximumDiscount, 1025);
+  assert.equal(body.reason, 'motivo');
+  assert.equal(couponPayload({ ...draft, branchId: '' }, 'ok').branchId, null);
+  assert.throws(() => couponPayload({ ...draft, endsAt: draft.startsAt }, 'ok'));
+  assert.throws(() => couponPayload({ ...draft, totalLimit: 1.5 }, 'ok'));
+  assert.throws(() => couponPayload({ ...draft, discountPercent: 101 }, 'ok'));
+  assert.throws(() => couponPayload(draft, ''));
+});
+test('coupon state separates habilitation schedule expiry and occupied capacity', () => {
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  const item = {
+    active: true,
+    startsAt: '2026-12-13T11:00:00Z',
+    endsAt: '2026-12-13T13:00:00Z',
+    remaining: 1,
+  };
+  assert.equal(couponStatus(item, now), 'Vigente');
+  assert.equal(couponStatus({ ...item, active: false }, now), 'Pausado');
+  assert.equal(couponStatus({ ...item, startsAt: '2026-12-13T12:00:01Z' }, now), 'Programado');
+  assert.equal(couponStatus({ ...item, endsAt: '2026-12-13T12:00:00Z' }, now), 'Vencido');
+  assert.equal(couponStatus({ ...item, remaining: 0 }, now), 'Agotado');
+});
 const { filterCatalog, duplicateProduct, upsertOption, previewProduct } = require(
   path.join(output, 'merchant-catalog.js'),
 );

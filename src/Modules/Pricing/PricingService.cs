@@ -5,9 +5,15 @@ using static Delivery.BuildingBlocks.ModuleSql;
 namespace Delivery.Modules.Pricing;
 public sealed record CartInput(Guid BranchId,BasketLine[] Lines);
 public sealed record CouponInput(string Code,Guid? BranchId,DateTimeOffset StartsAt,DateTimeOffset EndsAt,long MinimumOrder,int DiscountBasisPoints,long MaximumDiscount,int TotalLimit,int PerCustomerLimit,bool MerchantFunded,bool Active,string Reason);
+public sealed record CouponView(Guid Id,string Code,Guid? BranchId,DateTimeOffset StartsAt,DateTimeOffset EndsAt,long MinimumOrder,int DiscountBasisPoints,long MaximumDiscount,int TotalLimit,int PerCustomerLimit,bool MerchantFunded,bool Active,long Used,long Released,long Remaining);
+public sealed record CouponActivation(bool Active,string Reason);
 public sealed class PricingService(NpgsqlDataSource source,ICustomerDirectory customers,IMerchantDirectory merchants,ICoverageDirectory coverage,TimeProvider clock):IPricingDirectory,IModuleMigration
 {
- public Task ApplyAsync(CancellationToken ct)=>MigrateAsync(source,typeof(PricingService).Assembly,"pricing-001","Delivery.Modules.Pricing.Infrastructure.001.sql",ct);
+ public async Task ApplyAsync(CancellationToken ct)
+ {
+  await MigrateAsync(source,typeof(PricingService).Assembly,"pricing-001","Delivery.Modules.Pricing.Infrastructure.001.sql",ct);
+  await MigrateAsync(source,typeof(PricingService).Assembly,"pricing-002","Delivery.Modules.Pricing.Infrastructure.002.sql",ct);
+ }
  public static PricedLine[] Price(BasketLine[] lines,ProductSnapshot[] products)
  {
   Guard.Require(lines is {Length:>0 and <=100},"invalid_cart","Carrito inválido.");
@@ -53,13 +59,43 @@ public sealed class PricingService(NpgsqlDataSource source,ICustomerDirectory cu
   if(request.BranchId is Guid branch)await merchants.BranchAsync(branch,ct);
   await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);
   await GateAsync(db,tx,"coupon:"+id,ct);
+  await using(var previous=Command(db,tx,"SELECT code,branch_id FROM pricing.coupons WHERE id=@id FOR UPDATE",("id",id)))
+  {
+   await using var reader=await previous.ExecuteReaderAsync(ct);
+   if(await reader.ReadAsync(ct))Guard.Require(reader.GetString(0)==code&&(reader.IsDBNull(1)?(Guid?)null:reader.GetGuid(1))==request.BranchId,"coupon_identity_immutable","El código y la sucursal no pueden cambiarse. Crea otro cupón.",409);
+  }
+  try {
   await ExecuteAsync(db,tx,"""
    INSERT INTO pricing.coupons(id,code,branch_id,starts_at,ends_at,minimum_order,discount_bps,maximum_discount,total_limit,per_customer_limit,merchant_funded,active)
    VALUES (@id,@code,@branch,@starts,@ends,@minimum,@bps,@maximum,@total,@per,@funded,@active)
    ON CONFLICT(id) DO UPDATE SET starts_at=excluded.starts_at,ends_at=excluded.ends_at,minimum_order=excluded.minimum_order,discount_bps=excluded.discount_bps,
     maximum_discount=excluded.maximum_discount,total_limit=excluded.total_limit,per_customer_limit=excluded.per_customer_limit,merchant_funded=excluded.merchant_funded,active=excluded.active
    """,ct,("id",id),("code",code),("branch",request.BranchId),("starts",request.StartsAt.ToUniversalTime()),("ends",request.EndsAt.ToUniversalTime()),("minimum",request.MinimumOrder),("bps",request.DiscountBasisPoints),("maximum",request.MaximumDiscount),("total",request.TotalLimit),("per",request.PerCustomerLimit),("funded",request.MerchantFunded),("active",request.Active));
+  } catch(PostgresException e) when(e.SqlState=="23505") {throw new ApiException(409,"coupon_code_exists","Ese código de cupón ya existe.");}
   await AuditAsync(db,tx,caller,"pricing",id,"coupon.saved",reason,ct);await tx.CommitAsync(ct);return id;
+ }
+ public async Task<CouponView[]> CouponsAsync(Caller caller,string? search,bool? active,CancellationToken ct)
+ {
+  caller.RequirePermission("promotions.manage");Guard.Require((search?.Length??0)<=100,"invalid_search","Busca hasta 100 caracteres.");
+  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"""
+   SELECT c.id,c.code,c.branch_id,c.starts_at,c.ends_at,c.minimum_order,c.discount_bps,c.maximum_discount,c.total_limit,c.per_customer_limit,c.merchant_funded,c.active,
+    count(u.operation_id) FILTER(WHERE NOT u.released),count(u.operation_id) FILTER(WHERE u.released)
+   FROM pricing.coupons c LEFT JOIN pricing.coupon_uses u ON u.coupon_id=c.id
+   WHERE c.code ILIKE @search AND (@active::boolean IS NULL OR c.active=@active)
+   GROUP BY c.id ORDER BY c.starts_at DESC,c.id DESC LIMIT 200
+   """,("search","%"+(search?.Trim()??"")+"%"),("active",active));
+  await using var reader=await query.ExecuteReaderAsync(ct);var rows=new List<CouponView>();
+  while(await reader.ReadAsync(ct))rows.Add(new(reader.GetGuid(0),reader.GetString(1),reader.IsDBNull(2)?null:reader.GetGuid(2),new(reader.GetDateTime(3)),new(reader.GetDateTime(4)),reader.GetInt64(5),reader.GetInt32(6),reader.GetInt64(7),reader.GetInt32(8),reader.GetInt32(9),reader.GetBoolean(10),reader.GetBoolean(11),reader.GetInt64(12),reader.GetInt64(13),Math.Max(0,reader.GetInt32(8)-reader.GetInt64(12))));
+  return rows.ToArray();
+ }
+ public async Task ActivateCouponAsync(Caller caller,Guid id,CouponActivation request,CancellationToken ct)
+ {
+  caller.RequirePermission("promotions.manage");var reason=Guard.Text(request.Reason,"reason",500);
+  await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);await GateAsync(db,tx,"coupon:"+id,ct);
+  await using(var exists=Command(db,tx,"SELECT EXISTS(SELECT 1 FROM pricing.coupons WHERE id=@id)",("id",id)))Guard.Require(await exists.ExecuteScalarAsync(ct) is true,"coupon_not_found","Cupón inexistente.",404);
+  await using var update=Command(db,tx,"UPDATE pricing.coupons SET active=@active WHERE id=@id AND active<>@active",("id",id),("active",request.Active));
+  if(await update.ExecuteNonQueryAsync(ct)>0)await AuditAsync(db,tx,caller,"pricing",id,"coupon.activation-changed",reason,ct);
+  await tx.CommitAsync(ct);
  }
  public async Task<QuoteSnapshot> QuoteAsync(Guid customer,Guid address,Guid branchId,BasketLine[] lines,string? coupon,long tip,CancellationToken ct)
  {

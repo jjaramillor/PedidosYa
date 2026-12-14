@@ -143,6 +143,16 @@ Entrada: Pedidos → seleccionar pedido → Detalle, pago y valoración. [Implem
 
 Accesos desde Entregas: Zona y disponibilidad / Entregas finalizadas; desde Ganancias: Filtrar movimientos de ganancias. [Evidencia y límites](docs/mvp/jornada-repartidor.md). Revisión visual y aceptación integral REP-002/010 pendientes.
 
+## Cinco funciones de gestión de promociones: 13 de diciembre de 2026
+
+- [x] IMP-PRO-01 Consultar hasta 200 cupones por búsqueda de código y habilitación, con vigencia, financiación y condiciones visibles; recarga explícita desde Administración → Configuración.
+- [x] IMP-PRO-02 Editar fechas, mínimo, porcentaje, tope, límites y financiación de un cupón existente, conservando ID, código, alcance e historial de usos. Los pedidos confirmados conservan sus importes originales; las compras futuras revalidan condiciones.
+- [x] IMP-PRO-03 Pausar/reactivar con confirmación y motivo, mediante endpoint parcial autorizado e idempotente que comparte bloqueo con la reserva de cupos. No cambia fechas/límites ni cancela descuentos confirmados.
+- [x] IMP-PRO-04 Crear cupones globales o restringidos a una sucursal mediante selector autorizado por promociones, sin exigir permisos de configuración. Código/alcance inmutables después de crear; guardado por ID estable durante el borrador y conflicto legible si el código ya existe.
+- [x] IMP-PRO-05 Consultar cupos ocupados, liberados y restantes, junto al límite total y por cliente. Los ocupados incluyen reservas/confirmaciones, no se presentan como ventas finalizadas; nuevos índices apoyan consultas y validación por cliente.
+
+[Evidencia y límites](docs/mvp/gestion-cupones.md). Revisión visual y aceptación integral PRO-001 pendientes; no supone aceptación de acuerdos de financiación del piloto.
+
 ## F2 Finanzas y compensaciones
 
 - [x] F2-01 Probar devolución parcial y total tras captura sandbox, reintentos concurrentes, auditoría única, conflicto de clave y reversión contable sin duplicados. [Evidencia](docs/mvp/validacion-local.md#reembolsos-tras-captura).

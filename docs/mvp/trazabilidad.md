@@ -41,7 +41,7 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | PAG-004 | Reembolso parcial o total | Payments, Ledger | `admin/orders/{id}/refunds` | Web finanzas/soporte con permiso payments.refund |
 | PAG-005 | Conciliación de pasarela | Payments | `admin/payments/reconcile` | Web finanzas; sandbox identificado como simulado |
 | PAG-006 | Comisiones y liquidaciones | Pricing, Ledger | `statements/{kind}/{id}; settlements/{id}; admin/settlements/{kind}/{id}; admin/settlements/{id}/paid` | Web/móvil: detalle del cierre, suma de movimientos y registro de pago manual; sin verificación bancaria |
-| PRO-001 | Cupones básicos | Pricing | `admin/coupons; quotes` | Web administración y cliente; cupón móvil |
+| PRO-001 | Cupones básicos | Pricing | `admin/coupons; admin/coupons/{id}/activation; admin/coupons/branches; quotes` | Web gestión, alcance y cupos; aplicación web/móvil ([evidencia](gestion-cupones.md)) |
 | ADM-001 | Gestión de participantes | Identity, Merchants, Dispatch | `identity/admin/users; merchants/{id}/decision; admin/couriers/{id}/decision` | Web administración |
 | ADM-002 | Zonas y polígonos de cobertura | Configuration | `admin/zones` | Web vértices del polígono; validación PostGIS |
 | ADM-003 | Tarifas y comisiones | Configuration, Pricing | `admin/zones; quotes` | Web administración |

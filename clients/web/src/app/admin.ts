@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Api } from './api';
 import { SettlementViewer } from './settlement-viewer';
 import { RefundIntent } from './refund-intent';
+import { couponPayload, couponStatus, localCouponDate } from './coupon-controls';
 import { visibleAdminSections, canDeleteCustomRole, AdminRole } from './admin-sections';
 
 @Component({
@@ -147,6 +148,7 @@ export class AdminWorkspace implements OnInit, OnDestroy {
     { latitude: -12.1, longitude: -77.1 },
   ];
   coupon = {
+    branchId: '',
     code: '',
     startsAt: '',
     endsAt: '',
@@ -159,6 +161,76 @@ export class AdminWorkspace implements OnInit, OnDestroy {
     active: true,
   };
   reconciliation = signal<any[]>([]);
+  coupons = signal<any[]>([]);
+  couponBranches = signal<{ id: string; name: string }[]>([]);
+  couponId = '';
+  private couponDraftId = '';
+  couponSearch = '';
+  couponActive = '';
+  couponToggle = signal<any>(null);
+  couponState(item: any) {
+    return couponStatus(item, this.api.serverNow());
+  }
+  couponBranch(id: string | null) {
+    return id
+      ? this.couponBranches().find((item) => item.id === id)?.name || 'Sucursal no disponible'
+      : 'Todas las sucursales';
+  }
+  async loadCoupons() {
+    const params = new URLSearchParams({ search: this.couponSearch });
+    if (this.couponActive) params.set('active', this.couponActive);
+    const [rows, branches] = await Promise.all([
+      this.api.call<any[]>('/admin/coupons?' + params),
+      this.api.call<{ id: string; name: string }[]>('/admin/coupons/branches'),
+    ]);
+    this.coupons.set(rows);
+    this.couponBranches.set(branches);
+  }
+  newCoupon() {
+    this.couponId = '';
+    this.couponDraftId = '';
+    this.couponToggle.set(null);
+    this.coupon = {
+      branchId: '',
+      code: '',
+      startsAt: '',
+      endsAt: '',
+      minimumOrder: 0,
+      discountPercent: 10,
+      maximumDiscount: 10,
+      totalLimit: 100,
+      perCustomerLimit: 1,
+      merchantFunded: false,
+      active: true,
+    };
+  }
+  editCoupon(item: any) {
+    this.couponId = item.id;
+    this.couponToggle.set(null);
+    this.coupon = {
+      ...item,
+      branchId: item.branchId || '',
+      startsAt: localCouponDate(item.startsAt),
+      endsAt: localCouponDate(item.endsAt),
+      minimumOrder: item.minimumOrder / 100,
+      discountPercent: item.discountBasisPoints / 100,
+      maximumDiscount: item.maximumDiscount / 100,
+    };
+  }
+  async toggleCoupon() {
+    const item = this.couponToggle();
+    if (!item) return;
+    await this.api.call(
+      '/admin/coupons/' + item.id + '/activation',
+      'PATCH',
+      { active: !item.active, reason: this.requiredReason() },
+      false,
+    );
+    this.couponToggle.set(null);
+    if (this.couponId === item.id) this.coupon.active = !item.active;
+    await this.loadCoupons();
+    this.notice.set('Estado de cupón actualizado.');
+  }
   userSearch = '';
   statement = signal<any>(null);
   participantId = '';
@@ -192,6 +264,7 @@ export class AdminWorkspace implements OnInit, OnDestroy {
     }
   }
   async reload() {
+    if (this.can('promotions.manage')) await this.loadCoupons();
     if (this.can('participants.manage')) {
       this.merchants.set(await this.api.call('/merchants'));
       this.couriers.set(await this.api.call('/admin/couriers'));
@@ -289,21 +362,18 @@ export class AdminWorkspace implements OnInit, OnDestroy {
     await this.reload();
   }
   async saveCoupon() {
-    await this.api.call('/admin/coupons', 'POST', {
-      code: this.coupon.code,
-      branchId: null,
-      startsAt: new Date(this.coupon.startsAt).toISOString(),
-      endsAt: new Date(this.coupon.endsAt).toISOString(),
-      minimumOrder: Math.round(this.coupon.minimumOrder * 100),
-      discountBasisPoints: Math.round(this.coupon.discountPercent * 100),
-      maximumDiscount: Math.round(this.coupon.maximumDiscount * 100),
-      totalLimit: this.coupon.totalLimit,
-      perCustomerLimit: this.coupon.perCustomerLimit,
-      merchantFunded: this.coupon.merchantFunded,
-      active: this.coupon.active,
-      reason: this.requiredReason(),
-    });
-    this.notice.set('Cupón creado.');
+    const body = couponPayload(this.coupon, this.requiredReason());
+    this.couponDraftId ||= crypto.randomUUID();
+    await this.api.call(
+      '/admin/coupons/' + (this.couponId || this.couponDraftId),
+      'PUT',
+      body,
+      false,
+    );
+    // Preserve identity if the following read fails, so retry cannot create a second coupon.
+    this.couponId ||= this.couponDraftId;
+    await this.loadCoupons();
+    this.notice.set('Cupón guardado.');
   }
   async openOrder(id: string) {
     this.selectedOrder.set(await this.api.call('/orders/' + id));

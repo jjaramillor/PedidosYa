@@ -327,18 +327,111 @@
 }
 @if (can('promotions.manage')) {
   <section class="panel" [hidden]="section() !== 'configuration'">
-    <h2>Crear cupón</h2>
+    <h2>Cupones</h2>
+    <div class="row">
+      <label
+        >Buscar código<input maxlength="100" [(ngModel)]="couponSearch" [disabled]="busy()"
+      /></label>
+      <label
+        >Habilitación<select [(ngModel)]="couponActive" [disabled]="busy()">
+          <option value="">Todos</option>
+          <option value="true">Habilitados</option>
+          <option value="false">Pausados</option>
+        </select></label
+      >
+      <button class="secondary" [disabled]="busy()" (click)="run(loadCoupons.bind(this))">
+        Consultar cupones
+      </button>
+      <button class="secondary" [disabled]="busy()" (click)="newCoupon()">Nuevo cupón</button>
+    </div>
+    <p>Hasta 200 resultados por consulta. Actualiza para comprobar estado y cupos actuales.</p>
+    <div class="grid">
+      @for (item of coupons(); track item.id) {
+        <article class="card">
+          <h3>{{ item.code }} · {{ couponState(item) }}</h3>
+          <p>{{ couponBranch(item.branchId) }}</p>
+          <p>{{ item.startsAt | date: 'short' }} — {{ item.endsAt | date: 'short' }}</p>
+          <p>
+            {{ item.discountBasisPoints / 100 }}% · Tope {{ money(item.maximumDiscount) }} · Mínimo
+            {{ money(item.minimumOrder) }}
+          </p>
+          <p>Financia: {{ item.merchantFunded ? 'Comercio' : 'Plataforma' }}</p>
+          <p>
+            Cupos ocupados: {{ item.used }} / {{ item.totalLimit }} · Liberados:
+            {{ item.released }} · Restantes: {{ item.remaining }}
+          </p>
+          <p>
+            Límite por cliente: {{ item.perCustomerLimit }}. Los ocupados incluyen reservas y
+            pedidos confirmados; no son ventas finalizadas.
+          </p>
+          <button class="secondary" [disabled]="busy()" (click)="editCoupon(item)">
+            Editar cupón
+          </button>
+          <button class="secondary" [disabled]="busy()" (click)="couponToggle.set(item)">
+            {{ item.active ? 'Pausar cupón' : 'Habilitar cupón' }}
+          </button>
+        </article>
+      } @empty {
+        <p>No hay cupones para esta consulta.</p>
+      }
+    </div>
+    @if (couponToggle(); as item) {
+      <section class="panel" aria-label="Confirmar habilitación del cupón">
+        <h3>{{ item.active ? '¿Pausar' : '¿Habilitar' }} {{ item.code }}?</h3>
+        <p>
+          Usa el motivo de cambios indicado arriba. Pausar impide nuevas confirmaciones con el
+          cupón; no modifica descuentos de pedidos ya confirmados. Habilitar conserva fechas y
+          cupos.
+        </p>
+        <button [disabled]="busy() || !reason.trim()" (click)="run(toggleCoupon.bind(this))">
+          Confirmar cambio de cupón
+        </button>
+        <button class="secondary" [disabled]="busy()" (click)="couponToggle.set(null)">
+          Conservar estado
+        </button>
+      </section>
+    }
+    <h3>{{ couponId ? 'Editar cupón' : 'Crear cupón' }}</h3>
     <form (ngSubmit)="run(saveCoupon.bind(this))">
-      <label>Código<input name="code" required [(ngModel)]="coupon.code" /></label>
+      <label
+        >Código<input
+          name="code"
+          required
+          maxlength="30"
+          [disabled]="!!couponId || busy()"
+          [(ngModel)]="coupon.code"
+      /></label>
+      <label
+        >Alcance<select
+          name="couponBranch"
+          [disabled]="!!couponId || busy()"
+          [(ngModel)]="coupon.branchId"
+        >
+          <option value="">Todas las sucursales</option>
+          @for (branch of couponBranches(); track branch.id) {
+            <option [value]="branch.id">{{ branch.name }}</option>
+          }
+        </select></label
+      >
+      <p>
+        El código y el alcance quedan fijos al crear. Para cambiarlos, crea otro cupón. Cambios de
+        precio, financiación y límites se validan al confirmar una nueva compra.
+      </p>
       <div class="row">
         <label
           >Inicio<input
             name="start"
             type="datetime-local"
+            step="0.001"
             required
             [(ngModel)]="coupon.startsAt" /></label
         ><label
-          >Fin<input name="end" type="datetime-local" required [(ngModel)]="coupon.endsAt"
+          >Fin<input
+            name="end"
+            type="datetime-local"
+            step="0.001"
+            required
+            [(ngModel)]="coupon.endsAt"
         /></label>
       </div>
       <div class="row">
@@ -382,7 +475,9 @@
       <label class="check"
         ><input name="funded" type="checkbox" [(ngModel)]="coupon.merchantFunded" />Financiado por
         el comercio</label
-      ><button>Crear cupón</button>
+      ><button [disabled]="busy()">
+        {{ couponId ? 'Guardar cambios del cupón' : 'Crear cupón' }}
+      </button>
     </form>
   </section>
 }
