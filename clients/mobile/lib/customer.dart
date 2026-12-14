@@ -10,6 +10,7 @@ import 'account.dart';
 import 'support_inbox.dart';
 import 'order_history.dart';
 import 'product_details.dart';
+import 'order_aftercare.dart';
 
 class CustomerArea extends StatefulWidget {
   const CustomerArea({super.key, required this.api});
@@ -447,15 +448,19 @@ class _CustomerAreaState extends State<CustomerArea>
     }
   }
 
-  Future<void> rating() async {
-    final input = await form('Valorar entrega',
-        ['Restaurante (1–5)', 'Repartidor (1–5)', 'Comentario']);
-    if (input == null) return;
-    await widget.api
-        .call('/orders/${order['id']}/rating', method: 'POST', body: {
-      'merchantStars': int.tryParse(input['Restaurante (1–5)'] ?? '') ?? 0,
-      'courierStars': int.tryParse(input['Repartidor (1–5)'] ?? '') ?? 0,
-      'comment': input['Comentario']
+  Future<void> aftercare() async {
+    final changed = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => OrderAftercare(
+                api: widget.api, order: Map<String, dynamic>.from(order))));
+    if (!mounted) return;
+    await run(() async {
+      quote = null;
+      checkoutId = null;
+      cartUncertain = true;
+      await restoreCart();
+      if (changed == true) destination = 1;
     });
   }
 
@@ -841,11 +846,9 @@ class _CustomerAreaState extends State<CustomerArea>
                               fontSize: 24, fontWeight: FontWeight.bold)),
                     if (delivery?['etaMinutes'] != null)
                       Text('Llegada estimada: ${delivery['etaMinutes']} min'),
-                    if (['closed', 'delivered'].contains(order['state']))
-                      OutlinedButton(
-                          onPressed: busy ? null : () => run(rating),
-                          child:
-                              const Text('Valorar restaurante y repartidor')),
+                    OutlinedButton(
+                        onPressed: busy ? null : aftercare,
+                        child: const Text('Detalle, pago y valoración')),
                     OutlinedButton(
                         onPressed: busy ? null : () => run(support),
                         child: const Text('Solicitar ayuda')),

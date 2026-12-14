@@ -5,6 +5,7 @@ using static Delivery.BuildingBlocks.ModuleSql;
 namespace Delivery.Modules.Customers;
 public sealed record SaveAddress(string Label,string Street,string Reference,Coordinate Location);
 public sealed record SaveRating(int MerchantStars,int CourierStars,string Comment);
+public sealed record RatingView(int MerchantStars,int CourierStars,string Comment,DateTimeOffset CreatedAt);
 public sealed class CustomerService(NpgsqlDataSource source):ICustomerDirectory,IRatingDirectory,IModuleMigration
 {
  public Task ApplyAsync(CancellationToken ct)=>MigrateAsync(source,typeof(CustomerService).Assembly,"customers-001","Delivery.Modules.Customers.Infrastructure.001.sql",ct);
@@ -47,13 +48,23 @@ public sealed class CustomerService(NpgsqlDataSource source):ICustomerDirectory,
    await AuditAsync(db,tx,caller,"customers",id,"address.deleted","user request",ct);
   await tx.CommitAsync(ct);
  }
+ public async Task<RatingView?> RatingAsync(Caller caller,Guid orderId,IOrderDirectory orders,CancellationToken ct)
+ {
+  var order=await orders.GetAsync(orderId,ct);
+  Guard.Require(order.CustomerId==caller.Id,"rating_access_denied","Valoración no autorizada.",403);
+  await using var db=await source.OpenConnectionAsync(ct);
+  await using var command=Command(db,null,"SELECT merchant_stars,courier_stars,comment,created_at FROM customers.ratings WHERE order_id=@id AND user_id=@user",("id",orderId),("user",caller.Id));
+  await using var reader=await command.ExecuteReaderAsync(ct);
+  return await reader.ReadAsync(ct)?new(reader.GetInt32(0),reader.GetInt32(1),reader.GetString(2),new(reader.GetDateTime(3))):null;
+ }
  public async Task RateAsync(Caller caller,Guid orderId,SaveRating request,IOrderDirectory orders,CancellationToken ct)
  {
   Guard.Require(request.MerchantStars is >=1 and <=5&&request.CourierStars is >=1 and <=5&&(request.Comment?.Length??0)<=1000,"invalid_rating","Calificación inválida.");
   var order=await orders.GetAsync(orderId,ct);
   Guard.Require(order.CustomerId==caller.Id&&order.State is "delivered" or "closed","rating_not_allowed","Solo puedes calificar tus pedidos entregados.",403);
   await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);
-  await ExecuteAsync(db,tx,"INSERT INTO customers.ratings(order_id,user_id,branch_id,merchant_stars,courier_stars,comment) VALUES (@id,@user,@branch,@merchant,@courier,@comment) ON CONFLICT(order_id) DO NOTHING",ct,("id",orderId),("user",caller.Id),("branch",order.BranchId),("merchant",request.MerchantStars),("courier",request.CourierStars),("comment",request.Comment??""));
-  await AuditAsync(db,tx,caller,"customers",orderId,"order.rated","customer rating",ct);await tx.CommitAsync(ct);
+  await using var insert=Command(db,tx,"INSERT INTO customers.ratings(order_id,user_id,branch_id,merchant_stars,courier_stars,comment) VALUES (@id,@user,@branch,@merchant,@courier,@comment) ON CONFLICT(order_id) DO NOTHING",("id",orderId),("user",caller.Id),("branch",order.BranchId),("merchant",request.MerchantStars),("courier",request.CourierStars),("comment",request.Comment??""));
+  if(await insert.ExecuteNonQueryAsync(ct)>0)await AuditAsync(db,tx,caller,"customers",orderId,"order.rated","customer rating",ct);
+  await tx.CommitAsync(ct);
  }
 }

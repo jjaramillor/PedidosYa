@@ -113,6 +113,16 @@ Análisis Flutter sin observaciones y 47 pruebas aprobadas. APK debug compilado 
 
 Las acciones sensibles se envían una sola vez. Una respuesta incierta cierra las credenciales locales y pide verificar el estado sin afirmar éxito en el servidor. Al finalizar la sesión se retiran las pantallas privadas y se detiene el seguimiento. Las escrituras de credenciales están serializadas: un refresh antiguo no puede restaurar una sesión cerrada ni borrar un ingreso OTP posterior. Evidencia y límites: [privacidad móvil](docs/mvp/privacidad-movil.md). La aceptación visual Android e integral ACE-ID-005 permanece pendiente.
 
+## Cinco funciones móviles de poscompra: 13 de diciembre de 2026
+
+- [x] MOB-16 Consultar detalle del pedido original: productos, cantidades, adicionales, destino y desglose de subtotal, descuento, envío, servicio, impuestos, propina y total; no se presenta como comprobante tributario.
+- [x] MOB-17 Consultar método, estado, importe cobrado y reembolsado, con actualización explícita y recuperación independiente de errores. No confirma un abono bancario.
+- [x] MOB-18 Valorar restaurante y repartidor con controles de estrellas (1–5) y comentario opcional de hasta 1000 caracteres; habilitado después de entrega y tras comprobar que no existe valoración.
+- [x] MOB-19 Consultar la valoración persistida con fecha y comentario, sin edición. Nuevo GET privado por propietario; primer envío conservado y una sola auditoría aun con peticiones concurrentes. Ante respuesta perdida consulta lo guardado sin reenviar.
+- [x] MOB-20 Repetir pedido reemplazando carrito solo tras confirmación y validación de productos, opciones y stock agregado actuales. Recupera carrito desde servidor e invalida cotización; exige recalcular precios/cobertura antes de pagar. Respuesta incierta bloquea repetición y permite consultar lo guardado.
+
+Entrada: Pedidos → seleccionar pedido → Detalle, pago y valoración. [Implementación y límites](docs/mvp/poscompra-movil.md). Pendientes: revisión visual Android y aceptación integral CLI-005/006/010 y PAG-004.
+
 ## F2 Finanzas y compensaciones
 
 - [x] F2-01 Probar devolución parcial y total tras captura sandbox, reintentos concurrentes, auditoría única, conflicto de clave y reversión contable sin duplicados. [Evidencia](docs/mvp/validacion-local.md#reembolsos-tras-captura).

@@ -17,7 +17,7 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | CLI-006 | Carrito y totales | Pricing | `cart; quotes` | Web y móvil; Flutter recupera carrito, agrupa opciones iguales, modifica cantidades y exige recuperar estado ante guardado incierto |
 | CLI-007 | Checkout y confirmación | Orders, Payments | `orders; orders/{id}/payment` | Web y móvil; tarjeta real en checkout web |
 | CLI-008 | Seguimiento en tiempo real | Orders, Deliveries | `orders/{id}; deliveries/{id}; /hubs/orders` | Web SignalR y mapa; móvil actualiza cada 10 s |
-| CLI-010 | Calificaciones | Customers | `orders/{id}/rating` | Web y móvil |
+| CLI-010 | Calificaciones | Customers | `orders/{id}/rating` (GET/POST) | Web y móvil; estrellas, consulta privada persistida y recuperación tras envío incierto ([poscompra](poscompra-movil.md)) |
 | COM-001 | Afiliación y validación | Merchants | `documents; merchants; merchants/{id}/decision` | Web comercio y administración |
 | COM-002 | Cadenas y sucursales | Merchants | `merchants/{id}/branches; merchant/branches; merchant/branches/{id}/members` | Web comercio; equipo por correo y roles de sucursal |
 | COM-003 | Horarios y pausas | Merchants | `merchants/{merchant}/branches/{branch}` | Web horarios diarios y pausas; API por día/intervalo |
