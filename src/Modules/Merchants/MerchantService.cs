@@ -9,6 +9,7 @@ public sealed record OpeningWindow(int Day,int FromMinute,int ToMinute);
 public sealed record SaveBranch(string Name,Coordinate Location,long MinimumOrder,int PreparationMinutes,bool Active,OpeningWindow[] Hours,DateTimeOffset? PausedUntil);
 public sealed record SaveProduct(string Name,string Category,string Description,string? ImageUrl,string[] Allergens,long Price,int Stock,bool Available,ModifierSnapshot[] Modifiers);
 public sealed record ChangeInventory(int? Stock,int? ExpectedStock,bool? Available);
+public sealed record ChangeBranchPause(DateTimeOffset? Until,string Reason);
 public sealed record MerchantInfo(Guid Id,Guid OwnerId,string Name,string TaxId,string Status,string BankAccount,string[] DocumentIds);
 public sealed record BranchCard(BranchSnapshot Branch,double DistanceKilometers,double Rating,long MinimumProductPrice,int EtaMinutes);
 public sealed class MerchantService(NpgsqlDataSource source,TimeProvider clock,IRatingDirectory ratings):IMerchantDirectory,IModuleMigration
@@ -55,6 +56,17 @@ public sealed class MerchantService(NpgsqlDataSource source,TimeProvider clock,I
     preparation_minutes=excluded.preparation_minutes,active=excluded.active,paused_until=excluded.paused_until,hours=excluded.hours WHERE merchants.branches.merchant_id=@merchant
    """,("id",id),("merchant",merchant),("name",name),("lat",request.Location!.Latitude),("lon",request.Location.Longitude),("minimum",request.MinimumOrder),("prep",request.PreparationMinutes),("active",request.Active),("paused",request.PausedUntil?.ToUniversalTime()),("hours",Encode(request.Hours)));
   Guard.Require(await command.ExecuteNonQueryAsync(ct)==1,"branch_access_denied","Sucursal inválida.",403);await AuditAsync(db,tx,caller,"merchants",id,"branch.saved","owner request",ct);await tx.CommitAsync(ct);return id;
+ }
+ public async Task PauseAsync(Caller caller,Guid branch,ChangeBranchPause request,CancellationToken ct)
+ {
+  var reason=Guard.Text(request.Reason,"reason",500);
+  Guard.Require(request.Until is null||request.Until>clock.GetUtcNow()&&request.Until<=clock.GetUtcNow().AddDays(1),"invalid_pause","Indica una pausa futura de hasta 24 horas.");
+  var info=await BranchAsync(branch,ct);
+  await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);
+  await OwnerAsync(db,tx,caller,info.MerchantId,ct);
+  await using var update=Command(db,tx,"UPDATE merchants.branches SET paused_until=@until WHERE id=@id AND paused_until IS DISTINCT FROM @until::timestamptz",("id",branch),("until",request.Until?.UtcDateTime));
+  if(await update.ExecuteNonQueryAsync(ct)>0)await AuditAsync(db,tx,caller,"merchants",branch,"branch.pause-changed",reason,ct);
+  await tx.CommitAsync(ct);
  }
  public async Task<bool> CanOperateAsync(Guid actor,Guid branch,CancellationToken ct)
  {

@@ -4,6 +4,7 @@ import { CommonModule } from '@angular/common';
 import { Api } from './api';
 import { SettlementViewer } from './settlement-viewer';
 import { acceptanceSeconds, kitchenQueue } from './kitchen-queue';
+import { filterCatalog, duplicateProduct, upsertOption, previewProduct } from './merchant-catalog';
 
 @Component({
   selector: 'merchant-workspace',
@@ -228,6 +229,69 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
   merchantId = '';
   branchId = '';
   productId = '';
+  private productDraftId = '';
+  catalogText = '';
+  catalogCategory = '';
+  catalogAvailability = 'all';
+  editingOptionId = '';
+  previewIds: string[] = [];
+  previewQuantity = 1;
+  previewOpen = false;
+  previewImageFailed = false;
+  pauseMinutes = 60;
+  pauseReason = '';
+  private pauseIntent?: { branch: string; minutes: number; reason: string; until: string | null };
+  catalogRows() {
+    return filterCatalog(
+      this.products(),
+      this.catalogText,
+      this.catalogCategory,
+      this.catalogAvailability,
+    );
+  }
+  catalogCategories() {
+    return [...new Set<string>(this.products().map((item) => item.category))].sort();
+  }
+  previewResult() {
+    return previewProduct(this.product, this.previewIds, this.previewQuantity);
+  }
+  togglePreview(id: string) {
+    this.previewIds = this.previewIds.includes(id)
+      ? this.previewIds.filter((value) => value !== id)
+      : [...this.previewIds, id];
+  }
+  resetOptions() {
+    this.editingOptionId = '';
+    this.option = {
+      name: '',
+      price: 0,
+      group: 'extras',
+      minimumSelections: 0,
+      maximumSelections: 5,
+    };
+    this.previewIds = [];
+  }
+  editOption(item: any) {
+    this.editingOptionId = item.id;
+    this.option = { ...item };
+  }
+  removeOption(id: string) {
+    this.product.modifiers = this.product.modifiers.filter((item) => item.id !== id);
+    this.resetOptions();
+  }
+  duplicate(item: any) {
+    this.editProduct(duplicateProduct(item, () => crypto.randomUUID()));
+    this.productId = '';
+    this.productDraftId = crypto.randomUUID();
+    this.notice.set('Copia en borrador, pausada y sin stock. Revisa y guarda para crearla.');
+  }
+  pauseState() {
+    this.clockTick();
+    const branch = this.branches().find((item) => item.id === this.branchId);
+    return branch?.pausedUntil && Date.parse(branch.pausedUntil) > this.api.serverNow()
+      ? branch.pausedUntil
+      : null;
+  }
   selectedOrder = signal<any>(null);
   delivery = signal<any>(null);
   statement = signal<any>(null);
@@ -397,6 +461,11 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
     this.statement.set(null);
     this.settlementId.set('');
     this.reason = '';
+    this.catalogText = '';
+    this.catalogCategory = '';
+    this.catalogAvailability = 'all';
+    this.pauseReason = '';
+    this.pauseIntent = undefined;
     this.newProduct();
     this.products.set([]);
     this.orders.set([]);
@@ -418,20 +487,48 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
     this.feedStatus.set('Pedidos actualizados automáticamente');
   }
   async pause(minutes: number) {
-    const item = this.branches().find((b) => b.id === this.branchId);
-    await this.api.call('/merchants/' + item.merchantId + '/branches/' + item.id, 'PUT', {
-      name: item.name,
-      location: item.location,
-      minimumOrder: item.minimumOrder,
-      preparationMinutes: item.preparationMinutes,
-      active: item.active,
-      hours: item.hours,
-      pausedUntil: minutes ? new Date(Date.now() + minutes * 60000).toISOString() : null,
-    });
+    const reason = this.pauseReason.trim();
+    if (
+      !reason ||
+      reason.length > 500 ||
+      !Number.isInteger(minutes) ||
+      minutes < 0 ||
+      minutes > 1440
+    )
+      throw new Error(
+        'Indica un motivo de hasta 500 caracteres y una duración de 1 a 1440 minutos.',
+      );
+    if (
+      !this.pauseIntent ||
+      this.pauseIntent.branch !== this.branchId ||
+      this.pauseIntent.minutes !== minutes ||
+      this.pauseIntent.reason !== reason
+    )
+      this.pauseIntent = {
+        branch: this.branchId,
+        minutes,
+        reason,
+        until: minutes ? new Date(this.api.serverNow() + minutes * 60000).toISOString() : null,
+      };
+    await this.api.call(
+      '/merchant/branches/' + this.branchId + '/pause',
+      'PUT',
+      { until: this.pauseIntent.until, reason },
+      false,
+    );
+    this.pauseIntent = undefined;
     await this.reload();
-    this.notice.set(minutes ? 'Pedidos pausados durante una hora.' : 'Pedidos habilitados.');
+    this.notice.set(
+      minutes
+        ? `Pausa guardada por ${minutes} minutos. Los pedidos aceptados continúan.`
+        : 'Pausa retirada. Los horarios y el estado de la sucursal siguen aplicándose.',
+    );
   }
   editProduct(item: any) {
+    this.resetOptions();
+    this.previewOpen = false;
+    this.previewQuantity = 1;
+    this.previewImageFailed = false;
     this.productId = item.id;
     this.product = {
       ...item,
@@ -443,6 +540,10 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
   }
   newProduct() {
     this.productId = '';
+    this.productDraftId = '';
+    this.resetOptions();
+    this.previewOpen = false;
+    this.previewQuantity = 1;
     this.product = {
       name: '',
       category: '',
@@ -455,12 +556,18 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
       modifiers: [],
     };
   }
-  addOption() {
-    if (!this.option.name.trim()) return;
-    this.product.modifiers.push({ id: crypto.randomUUID(), ...this.option });
-    this.option = { ...this.option, name: '', price: 0 };
+  async addOption() {
+    this.product.modifiers = upsertOption(
+      this.product.modifiers,
+      this.editingOptionId,
+      this.option,
+      () => crypto.randomUUID(),
+    );
+    this.resetOptions();
   }
   async saveProduct() {
+    if (this.editingOptionId)
+      throw new Error('Guarda o cancela la edición de la opción antes de guardar el producto.');
     const body = {
       ...this.product,
       price: Math.round(this.product.price * 100),
@@ -471,13 +578,15 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
         .filter(Boolean),
       modifiers: this.product.modifiers.map((m) => ({ ...m, price: Math.round(m.price * 100) })),
     };
+    this.productDraftId ||= crypto.randomUUID();
     await this.api.call(
       '/merchant/branches/' +
         this.branchId +
-        '/products' +
-        (this.productId ? '/' + this.productId : ''),
-      this.productId ? 'PUT' : 'POST',
+        '/products/' +
+        (this.productId || this.productDraftId),
+      'PUT',
       body,
+      false,
     );
     await this.selectBranch();
     this.newProduct();

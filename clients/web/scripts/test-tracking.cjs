@@ -13,6 +13,7 @@ execFileSync(process.execPath, [
   path.join(web, 'src/app/refund-intent.ts'),
   path.join(web, 'src/app/account-controls.ts'),
   path.join(web, 'src/app/kitchen-queue.ts'),
+  path.join(web, 'src/app/merchant-catalog.ts'),
   '--target',
   'ES2022',
   '--module',
@@ -24,6 +25,70 @@ execFileSync(process.execPath, [
 ]);
 const { TrackingSession, TrackingRefresh } = require(path.join(output, 'tracking-session.js'));
 const { acceptanceSeconds, kitchenQueue } = require(path.join(output, 'kitchen-queue.js'));
+const { filterCatalog, duplicateProduct, upsertOption, previewProduct } = require(
+  path.join(output, 'merchant-catalog.js'),
+);
+test('catalog filters combine accent insensitive search category availability and stock', () => {
+  const rows = [
+    { name: 'Café', description: 'Caliente', category: 'Bebidas', available: true, stock: 2 },
+    { name: 'Cafe helado', description: 'Frío', category: 'Bebidas', available: false, stock: 4 },
+    { name: 'Pan', description: '', category: 'Panadería', available: true, stock: 0 },
+  ];
+  assert.deepEqual(filterCatalog(rows, 'CAFE', 'Bebidas', 'available'), [rows[0]]);
+  assert.deepEqual(filterCatalog(rows, '', 'Bebidas', 'paused'), [rows[1]]);
+  assert.deepEqual(filterCatalog(rows, '', '', 'empty'), [rows[2]]);
+  assert.equal(filterCatalog(rows, 'sin resultados', '', 'all').length, 0);
+});
+test('duplicating a product creates independent paused zero stock draft with new options', () => {
+  const source = {
+    name: 'Almuerzo',
+    price: 2500,
+    stock: 10,
+    available: true,
+    modifiers: [{ id: 'old', name: 'Extra', price: 100 }],
+  };
+  const copy = duplicateProduct(source, () => 'new');
+  assert.equal(copy.available, false);
+  assert.equal(copy.stock, 0);
+  assert.equal(copy.modifiers[0].id, 'new');
+  copy.modifiers[0].name = 'Changed';
+  assert.equal(source.modifiers[0].name, 'Extra');
+  assert.equal(source.stock, 10);
+  assert.equal(copy.price, 2500);
+});
+test('option editing preserves identity normalizes group limits without mutating saved rows', () => {
+  const rows = [
+    { id: 'a', name: 'A', group: 'extras', price: 1, minimumSelections: 0, maximumSelections: 2 },
+    { id: 'b', name: 'B', group: 'extras', price: 2, minimumSelections: 0, maximumSelections: 2 },
+  ];
+  const edited = upsertOption(
+    rows,
+    'a',
+    { ...rows[0], name: 'Nuevo', minimumSelections: 1, maximumSelections: 1 },
+    () => {
+      throw Error('must not allocate');
+    },
+  );
+  assert.equal(edited[0].id, 'a');
+  assert.equal(edited[1].minimumSelections, 1);
+  assert.equal(rows[1].minimumSelections, 0);
+  assert.equal(rows[0].name, 'A');
+  assert.throws(() => upsertOption(rows, 'a', { ...rows[0], price: -1 }, () => ''));
+  assert.throws(() => upsertOption(rows, 'missing', rows[0], () => ''));
+});
+test('preview enforces required groups and calculates rounded additional amounts per unit', () => {
+  const product = {
+    price: 10.1,
+    modifiers: [
+      { id: 'a', group: 'Tamaño', price: 2.35, minimumSelections: 1, maximumSelections: 1 },
+    ],
+  };
+  assert.ok(previewProduct(product, [], 1).error);
+  assert.equal(previewProduct(product, ['a'], 2).total, 2490);
+  assert.ok(previewProduct(product, ['missing'], 1).error);
+  assert.ok(previewProduct(product, ['a'], 1.5).error);
+  assert.ok(previewProduct(product, ['a', 'a'], 1).error);
+});
 test('kitchen acceptance closes exactly at deadline and never accepts missing or invalid deadlines', () => {
   const now = Date.parse('2026-12-02T12:00:00Z');
   const order = { id: 'a', state: 'confirmed', createdAt: '', acceptBy: '2026-12-02T12:00:01Z' };
@@ -36,15 +101,34 @@ test('kitchen acceptance closes exactly at deadline and never accepts missing or
 test('kitchen prioritizes acceptance deadline and oldest preparation while keeping history newest first', () => {
   const rows = [
     { id: 'new', state: 'preparing', createdAt: '2026-12-02T12:00:00Z' },
-    { id: 'urgent', state: 'confirmed', createdAt: '2026-12-02T11:00:00Z', acceptBy: '2026-12-02T12:01:00Z' },
-    { id: 'later', state: 'confirmed', createdAt: '2026-12-02T10:00:00Z', acceptBy: '2026-12-02T12:02:00Z' },
+    {
+      id: 'urgent',
+      state: 'confirmed',
+      createdAt: '2026-12-02T11:00:00Z',
+      acceptBy: '2026-12-02T12:01:00Z',
+    },
+    {
+      id: 'later',
+      state: 'confirmed',
+      createdAt: '2026-12-02T10:00:00Z',
+      acceptBy: '2026-12-02T12:02:00Z',
+    },
     { id: 'old', state: 'accepted', createdAt: '2026-12-02T10:00:00Z' },
     { id: 'closed', state: 'closed', createdAt: '2026-12-02T09:00:00Z' },
     { id: 'cancelled', state: 'cancelled', createdAt: '2026-12-02T11:00:00Z' },
   ];
-  assert.deepEqual(kitchenQueue(rows, 'active').map(row=>row.id), ['urgent', 'later', 'old', 'new']);
-  assert.deepEqual(kitchenQueue(rows, 'preparing').map(row=>row.id), ['old', 'new']);
-  assert.deepEqual(kitchenQueue(rows, 'history').map(row=>row.id), ['cancelled', 'closed']);
+  assert.deepEqual(
+    kitchenQueue(rows, 'active').map((row) => row.id),
+    ['urgent', 'later', 'old', 'new'],
+  );
+  assert.deepEqual(
+    kitchenQueue(rows, 'preparing').map((row) => row.id),
+    ['old', 'new'],
+  );
+  assert.deepEqual(
+    kitchenQueue(rows, 'history').map((row) => row.id),
+    ['cancelled', 'closed'],
+  );
   assert.equal(rows[0].id, 'new');
 });
 class Connection {

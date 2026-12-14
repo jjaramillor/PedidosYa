@@ -83,6 +83,16 @@ Validación del bloque de cocina del 2 de diciembre: compilación Angular, 15 co
 
 Bloque móvil del 2 de diciembre: análisis sin observaciones, 36 pruebas Flutter aprobadas y APK debug actualizado e instalado en el emulador. Se cubren edición sin GPS, bloqueo fuera de cobertura, reintento con ID estable, confirmación de eliminación, envío de filtros e invalidación de resultados. No acredita permisos/GPS de dispositivo físico ni revisión visual nativa.
 
+## Cinco funciones de carta y pausas del comercio: 13 de diciembre de 2026
+
+- [x] IMP-COM-07 Filtrar productos cargados por nombre/descripción sin distinguir tildes, categoría, disponibilidad y falta de stock; contador, estado vacío y limpieza de filtros. Se reinician al cambiar de sucursal.
+- [x] IMP-COM-08 Duplicar un producto como borrador independiente con opciones nuevas, stock cero y venta pausada. No publica hasta guardar; la creación usa un ID estable durante el borrador para evitar productos duplicados al reintentar una respuesta perdida.
+- [x] IMP-COM-09 Editar o quitar variantes/adicionales conservando el ID al editar, con validación de precios/límites y reglas consistentes para todas las opciones del mismo grupo. Permite cancelar edición; exige resolverla antes de guardar el producto.
+- [x] IMP-COM-10 Vista previa del borrador con descripción, imagen HTTPS opcional, alérgenos declarados, disponibilidad, cantidad y opciones; valida grupos y calcula total orientativo sin publicar ni comprar.
+- [x] IMP-COM-11 Pausa de pedidos de 1–1440 minutos y reanudación con motivo obligatorio y vigencia visible. Endpoint parcial autorizado y auditado evita sobrescribir horarios, ubicación, mínimo o preparación; conserva el plazo de la intención durante un reintento manual en la página. No cancela pedidos aceptados.
+
+Acceso: Comercio → Carta / Pedidos. [Implementación, verificación y límites](docs/mvp/carta-pausas-comercio.md). Revisión visual y aceptación integral COM-003/004/005/006 pendientes.
+
 ## Cinco funciones móviles: 3 de diciembre de 2026
 
 - [x] MOB-01 Editar el nombre del perfil desde Mi cuenta, con validación, persistencia y lectura posterior. Disponible para cliente y repartidor.

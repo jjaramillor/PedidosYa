@@ -211,8 +211,42 @@
           La cola puede estar desactualizada. Pulsa Actualizar antes de gestionar un pedido.
         </p>
       }
-      <button class="secondary" (click)="run(pause.bind(this, 60))">Pausar una hora</button
-      ><button class="secondary" (click)="run(pause.bind(this, 0))">Reanudar pedidos</button>
+      @if (pauseState()) {
+        <p role="status">Pausa vigente hasta {{ pauseState() | date: 'short' }}</p>
+      }
+      <label
+        >Duración de pausa (minutos)<input
+          type="number"
+          min="1"
+          max="1440"
+          step="1"
+          [disabled]="busy()"
+          [(ngModel)]="pauseMinutes"
+      /></label>
+      <label
+        >Motivo de pausa o reanudación<input
+          maxlength="500"
+          [disabled]="busy()"
+          [(ngModel)]="pauseReason"
+      /></label>
+      <button
+        class="secondary"
+        [disabled]="busy() || !pauseReason.trim() || pauseMinutes < 1"
+        (click)="run(pause.bind(this, pauseMinutes))"
+      >
+        Pausar pedidos
+      </button>
+      <button
+        class="secondary"
+        [disabled]="busy() || !pauseReason.trim()"
+        (click)="run(pause.bind(this, 0))"
+      >
+        Reanudar pedidos
+      </button>
+      <p>
+        La pausa no cancela pedidos aceptados. Al reanudar siguen aplicándose el horario y el estado
+        de la sucursal.
+      </p>
     </div>
     <details>
       <summary>Equipo de la sucursal (propietario)</summary>
@@ -387,8 +421,36 @@
   </section>
   <section class="panel" [hidden]="workspace() !== 'menu'">
     <h2>Carta</h2>
+    <div class="row">
+      <label
+        >Buscar producto<input [(ngModel)]="catalogText" placeholder="Nombre o descripción"
+      /></label>
+      <label
+        >Categoría<select [(ngModel)]="catalogCategory">
+          <option value="">Todas</option>
+          @for (category of catalogCategories(); track category) {
+            <option [value]="category">{{ category }}</option>
+          }
+        </select></label
+      >
+      <label
+        >Estado de venta<select [(ngModel)]="catalogAvailability">
+          <option value="all">Todos</option>
+          <option value="available">Disponible con stock</option>
+          <option value="paused">Pausado</option>
+          <option value="empty">Sin stock</option>
+        </select></label
+      >
+      <button
+        class="secondary"
+        (click)="catalogText = ''; catalogCategory = ''; catalogAvailability = 'all'"
+      >
+        Limpiar filtros
+      </button>
+    </div>
+    <p role="status">{{ catalogRows().length }} de {{ products().length }} productos cargados</p>
     <div class="grid">
-      @for (item of products(); track item.id) {
+      @for (item of catalogRows(); track item.id) {
         <article class="card">
           <h3>{{ item.name }}</h3>
           <p>{{ money(item.price) }} · Stock {{ item.stock }}</p>
@@ -419,8 +481,13 @@
               {{ item.available ? 'Pausar venta' : 'Habilitar venta' }}
             </button>
             <button [disabled]="busy()" (click)="editProduct(item)">Editar</button>
+            <button class="secondary" [disabled]="busy()" (click)="duplicate(item)">
+              Duplicar como borrador
+            </button>
           </div>
         </article>
+      } @empty {
+        <p>No hay productos para estos filtros.</p>
       }
     </div>
     <button class="secondary" (click)="newProduct()">Nuevo producto</button>
@@ -458,7 +525,15 @@
       @for (item of product.modifiers; track item.id) {
         <p>
           {{ item.group }} · {{ item.name }} (+S/ {{ item.price }})
-          <button type="button" class="secondary" (click)="product.modifiers.splice($index, 1)">
+          <button type="button" class="secondary" [disabled]="busy()" (click)="editOption(item)">
+            Editar opción
+          </button>
+          <button
+            type="button"
+            class="secondary"
+            [disabled]="busy()"
+            (click)="removeOption(item.id)"
+          >
             Quitar
           </button>
         </p>
@@ -490,8 +565,77 @@
             [(ngModel)]="option.maximumSelections"
         /></label>
       </div>
-      <button type="button" class="secondary" (click)="addOption()">Añadir opción</button
-      ><button [disabled]="busy()">Guardar producto</button>
+      <p>Los límites se aplican a todas las opciones del mismo grupo.</p>
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="busy()"
+        (click)="run(addOption.bind(this))"
+      >
+        {{ editingOptionId ? 'Guardar cambios de opción' : 'Añadir opción' }}
+      </button>
+      @if (editingOptionId) {
+        <button type="button" class="secondary" (click)="resetOptions()">
+          Cancelar edición de opción
+        </button>
+      }
+      <button
+        type="button"
+        class="secondary"
+        (click)="previewOpen = !previewOpen; previewImageFailed = false"
+      >
+        {{ previewOpen ? 'Ocultar vista previa' : 'Vista previa del producto' }}
+      </button>
+      @if (previewOpen) {
+        <section class="card" aria-label="Vista previa del borrador">
+          <h3>{{ product.name || 'Producto sin nombre' }}</h3>
+          <p>Vista previa del borrador. No publica cambios ni realiza compras.</p>
+          @if (product.imageUrl.startsWith('https://') && !previewImageFailed) {
+            <img
+              [src]="product.imageUrl"
+              [alt]="product.name"
+              style="max-width: 100%; max-height: 200px"
+              (error)="previewImageFailed = true"
+            />
+          }
+          <p>{{ product.description }}</p>
+          <p>Alérgenos declarados: {{ product.allergens || 'Sin información' }}</p>
+          <p>
+            {{
+              product.available && product.stock > 0
+                ? 'Disponible con stock'
+                : 'No disponible para venta'
+            }}
+          </p>
+          @for (modifier of product.modifiers; track modifier.id) {
+            <label class="check"
+              ><input
+                type="checkbox"
+                [name]="'preview-' + modifier.id"
+                [checked]="previewIds.includes(modifier.id)"
+                (change)="togglePreview(modifier.id)"
+              />{{ modifier.group }} · {{ modifier.name }} (+{{
+                money(modifier.price * 100)
+              }})</label
+            >
+          }
+          <label
+            >Cantidad de prueba<input
+              type="number"
+              name="previewQuantity"
+              min="1"
+              max="99"
+              step="1"
+              [(ngModel)]="previewQuantity"
+          /></label>
+          @if (previewResult().error) {
+            <p role="status">{{ previewResult().error }}</p>
+          } @else {
+            <p>Total orientativo: {{ money(previewResult().total) }}</p>
+          }
+        </section>
+      }
+      <button [disabled]="busy() || !!editingOptionId">Guardar producto</button>
     </form>
   </section>
 }

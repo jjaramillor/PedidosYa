@@ -20,9 +20,9 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | CLI-010 | Calificaciones | Customers | `orders/{id}/rating` (GET/POST) | Web y móvil; estrellas, consulta privada persistida y recuperación tras envío incierto ([poscompra](poscompra-movil.md)) |
 | COM-001 | Afiliación y validación | Merchants | `documents; merchants; merchants/{id}/decision` | Web comercio y administración |
 | COM-002 | Cadenas y sucursales | Merchants | `merchants/{id}/branches; merchant/branches; merchant/branches/{id}/members` | Web comercio; equipo por correo y roles de sucursal |
-| COM-003 | Horarios y pausas | Merchants | `merchants/{merchant}/branches/{branch}` | Web horarios diarios y pausas; API por día/intervalo |
-| COM-004 | Menús, categorías y productos | Merchants | `merchant/branches/{id}/products` | Web comercio |
-| COM-005 | Variantes y adicionales | Merchants, Pricing | `merchant/branches/{id}/products; cart; quotes` | Web variantes y extras; selección móvil |
+| COM-003 | Horarios y pausas | Merchants | `merchants/{merchant}/branches/{branch}; merchant/branches/{id}/pause` | Web horarios diarios; pausa parcial por duración y motivo ([evidencia](carta-pausas-comercio.md)) |
+| COM-004 | Menús, categorías y productos | Merchants | `merchant/branches/{id}/products` | Web comercio; filtros, copias pausadas y vista previa de borrador |
+| COM-005 | Variantes y adicionales | Merchants, Pricing | `merchant/branches/{id}/products; cart; quotes` | Web creación/edición de opciones y límites por grupo; selección móvil |
 | COM-006 | Precio, stock y disponibilidad | Merchants | `merchant/branches/{branch}/products/{id}` | Web comercio |
 | COM-007 | Gestión operativa del pedido | Orders, Deliveries | `orders?branchId={id}; orders/{id}/actions; deliveries/{id}` | Web comercio |
 | COM-010 | Reportes y liquidaciones | Ledger | `statements/merchant/{id}; settlements/{id}; admin/settlements/merchant/{id}` | Web comercio y finanzas; detalle paginado de movimientos del cierre y referencia de pago registrada |
