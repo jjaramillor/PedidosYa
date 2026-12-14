@@ -23,6 +23,24 @@ void main() {
     expect(find.text('Ofertas'), findsNothing);
     expect(find.text('Disponible para pedidos'), findsNothing);
   });
+  testWidgets('session invalidation removes private routes and returns to OTP',
+      (tester) async {
+    final api = CourierApi();
+    await tester.pumpWidget(MaterialApp(home: CourierHome(api: api)));
+    await tester.pumpAndSettle();
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push(MaterialPageRoute<void>(
+        builder: (_) =>
+            const Scaffold(body: Text('Detalle privado de cuenta'))));
+    await tester.pumpAndSettle();
+    await api.forgetSession(message: 'Se cerraron todas tus sesiones.');
+    await tester.pumpAndSettle();
+    expect(find.text('Detalle privado de cuenta'), findsNothing);
+    expect(find.text('Enviar código'), findsOneWidget);
+    expect(find.text('Se cerraron todas tus sesiones.'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets(
       'Opening a delivery exposes actions without scrolling past history',
       (tester) async {

@@ -103,6 +103,16 @@ Validación: análisis Flutter sin observaciones, 43 pruebas móviles y 24 de id
 
 Análisis Flutter sin observaciones y 47 pruebas aprobadas. APK debug compilado e instalado en el emulador: `.artifacts/mobile/Delivery-emulator-product-cart-debug.apk`. Se verificaron límites de selección, total por cantidad, stock compartido, agrupación sin mutar el carrito original y recuperación tras respuesta perdida. Aceptación visual del nuevo detalle/configurador y cierre integral de CLI-005/006 pendientes.
 
+## Cinco funciones móviles de privacidad: 13 de diciembre de 2026
+
+- [x] MOB-11 Activar o retirar comunicaciones comerciales con la versión publicada y recargar el historial tras guardar; no desactiva la cuenta.
+- [x] MOB-12 Consultar los últimos 100 consentimientos con tipo, versión, aceptación/retiro y fecha local desde Mi cuenta → Privacidad y seguridad.
+- [x] MOB-13 Cerrar todas las sesiones, incluido el móvil actual, con confirmación y regreso al ingreso OTP.
+- [x] MOB-14 Retirar términos o privacidad con selección de tipo, texto RETIRAR y confirmación de la desactivación. Conserva la sesión ante un rechazo explícito del servidor, incluida la protección del último administrador.
+- [x] MOB-15 Cerrar y anonimizar el perfil con texto CERRAR y confirmación final; conserva el historial operativo según el contrato existente del backend.
+
+Las acciones sensibles se envían una sola vez. Una respuesta incierta cierra las credenciales locales y pide verificar el estado sin afirmar éxito en el servidor. Al finalizar la sesión se retiran las pantallas privadas y se detiene el seguimiento. Las escrituras de credenciales están serializadas: un refresh antiguo no puede restaurar una sesión cerrada ni borrar un ingreso OTP posterior. Evidencia y límites: [privacidad móvil](docs/mvp/privacidad-movil.md). La aceptación visual Android e integral ACE-ID-005 permanece pendiente.
+
 ## F2 Finanzas y compensaciones
 
 - [x] F2-01 Probar devolución parcial y total tras captura sandbox, reintentos concurrentes, auditoría única, conflicto de clave y reversión contable sin duplicados. [Evidencia](docs/mvp/validacion-local.md#reembolsos-tras-captura).

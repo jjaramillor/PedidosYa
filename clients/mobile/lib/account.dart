@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'support_inbox.dart';
 import 'presentation.dart';
+import 'account_privacy.dart';
 
 class AccountButton extends StatelessWidget {
   const AccountButton({super.key, required this.api});
@@ -104,6 +105,15 @@ class _AccountPageState extends State<AccountPage> {
                     context,
                     MaterialPageRoute<void>(
                         builder: (_) => SessionsPage(api: widget.api)))),
+        ListTile(
+            title: const Text('Privacidad y seguridad'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: busy
+                ? null
+                : () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                        builder: (_) => AccountPrivacy(api: widget.api)))),
         ListTile(
             title: const Text('Mis solicitudes de ayuda'),
             trailing: const Icon(Icons.chevron_right),

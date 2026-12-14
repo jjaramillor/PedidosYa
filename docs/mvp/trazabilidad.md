@@ -9,7 +9,7 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | ID-001 | Registro y OTP | Identity | `identity/otp/request; identity/otp/verify; identity/browser/verify` | Web y móvil |
 | ID-002 | Inicio y recuperación de sesión | Identity | `identity/login; identity/recovery; identity/sessions/refresh; identity/browser/refresh` | Web y móvil |
 | ID-003 | Roles y permisos | Identity | `identity/admin/roles; identity/admin/users/{id}/roles; identity/access` | Web administración |
-| ID-005 | Gestión de consentimiento y cuenta | Identity | `identity/consents; identity/account; identity/browser/close-account` | Web cuenta |
+| ID-005 | Gestión de consentimiento y cuenta | Identity | `identity/consents; identity/account; identity/browser/close-account` | Web cuenta; móvil privacidad y seguridad ([evidencia](privacidad-movil.md)) |
 | CLI-001 | Direcciones y geolocalización | Customers | `addresses; maps/settings` | Web con mapa; móvil con ubicación |
 | CLI-002 | Validación de cobertura | Configuration | `coverage; quotes` | Web y móvil |
 | CLI-003 | Búsqueda y filtros | Merchants | `catalog/search` | Web y móvil; filtros extendidos en web |

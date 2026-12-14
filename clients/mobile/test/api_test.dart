@@ -44,6 +44,64 @@ void main() {
     expect(api.serverNow.isAfter(DateTime.utc(2001, 1, 1, 12)), isTrue);
   });
 
+  test('logout invalidates a delayed refresh and prevents silent restoration',
+      () async {
+    final started = Completer<void>();
+    final response = Completer<http.Response>();
+    var requests = 0;
+    String? notice;
+    final api = DeliveryApi(
+        baseUrl: 'https://example.test',
+        client: MockClient((r) async {
+          requests++;
+          started.complete();
+          return response.future;
+        }));
+    addTearDown(api.dispose);
+    api.onSessionEnded = (message) => notice = message;
+    final restoring =
+        expectLater(api.restore(), throwsA(isA<DeliveryApiException>()));
+    await started.future;
+    await api.forgetSession(message: 'Cierre confirmado');
+    response.complete(
+        http.Response('{"accessToken":"old","refreshToken":"old"}', 200));
+    await restoring;
+    expect(storage, isEmpty);
+    expect(notice, 'Cierre confirmado');
+    await expectLater(api.restore(), throwsA(isA<DeliveryApiException>()));
+    expect(requests, 1);
+  });
+
+  test('an old refresh cannot erase credentials from a new OTP login',
+      () async {
+    final started = Completer<void>();
+    final response = Completer<http.Response>();
+    final api = DeliveryApi(
+        baseUrl: 'https://example.test',
+        client: MockClient((r) async {
+          if (r.url.path.endsWith('/refresh')) {
+            started.complete();
+            return response.future;
+          }
+          if (r.url.path.endsWith('/verify')) {
+            return http.Response(
+                '{"accessToken":"new","refreshToken":"new"}', 200);
+          }
+          expect(r.headers['Authorization'], 'Bearer new');
+          return http.Response('{}', 200);
+        }));
+    addTearDown(api.dispose);
+    final restoring =
+        expectLater(api.restore(), throwsA(isA<DeliveryApiException>()));
+    await started.future;
+    await api.forgetSession();
+    await api.verify('challenge', '123456');
+    response.complete(http.Response('{}', 401));
+    await restoring;
+    expect(storage['delivery.refresh'], 'new');
+    await api.call('/identity/me');
+  });
+
   test(
       'a malformed Date does not erase the last server clock or fail the response',
       () async {

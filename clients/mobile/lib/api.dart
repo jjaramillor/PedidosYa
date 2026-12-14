@@ -19,6 +19,10 @@ class DeliveryApi {
   final http.Client _client;
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
   String? _access;
+  void Function(String message)? onSessionEnded;
+  int _credentialEpoch = 0;
+  bool _locallySignedOut = false;
+  Future<void> _credentialWrites = Future<void>.value();
   DateTime? _serverTime;
   final _serverAge = Stopwatch();
   DateTime get serverNow =>
@@ -41,6 +45,7 @@ class DeliveryApi {
   Future<void>? _refreshing;
   Future<dynamic> call(String path,
       {String method = 'GET', Object? body, bool retry = true}) async {
+    final epoch = _credentialEpoch;
     final uri = Uri.parse('$baseUrl/api/v1$path');
     if (uri.scheme != 'https' && !const bool.fromEnvironment('ALLOW_HTTP')) {
       throw Exception('La conexión requiere HTTPS.');
@@ -51,6 +56,10 @@ class DeliveryApi {
     if (body != null) request.body = jsonEncode(body);
     final response = await http.Response.fromStream(
         await _client.send(request).timeout(const Duration(seconds: 30)));
+    if (epoch != _credentialEpoch) {
+      throw DeliveryApiException(
+          401, 'La sesión cambió. Inicia sesión de nuevo.');
+    }
     _observeServerDate(response.headers['date']);
     if (response.statusCode == 401 &&
         retry &&
@@ -81,31 +90,42 @@ class DeliveryApi {
   }
 
   Future<void> verify(String challenge, String code) async {
+    final epoch = ++_credentialEpoch;
     final session = await call('/identity/otp/verify',
         method: 'POST',
         body: {'challengeId': challenge, 'code': code},
         retry: false);
-    await _store(session);
+    await _store(session, epoch);
   }
 
-  Future<void> restore() =>
-      _refreshing ??= _restore().whenComplete(() => _refreshing = null);
+  Future<void> restore() {
+    if (_locallySignedOut) {
+      return Future<void>.error(
+          DeliveryApiException(401, 'Inicia sesión para continuar.'));
+    }
+    return _refreshing ??= _restore().whenComplete(() => _refreshing = null);
+  }
 
   Future<void> _restore() async {
+    final epoch = _credentialEpoch;
+    await _credentialWrites.catchError((Object _) {});
     final refresh = await _storage.read(key: 'delivery.refresh');
+    if (epoch != _credentialEpoch || _locallySignedOut) {
+      throw DeliveryApiException(401, 'Inicia sesión para continuar.');
+    }
     if (refresh == null) {
       throw DeliveryApiException(401, 'Inicia sesión para continuar.');
     }
     try {
       final session = await call('/identity/sessions/refresh',
           method: 'POST', body: {'refreshToken': refresh}, retry: false);
-      await _store(session);
+      await _store(session, epoch);
     } on DeliveryApiException catch (error) {
       // Only a definitive authentication rejection invalidates the saved session.
       // Network errors, rate limits and server outages must remain recoverable.
-      if (error.statusCode == 401) {
-        _access = null;
-        await _storage.delete(key: 'delivery.refresh');
+      if (error.statusCode == 401 && epoch == _credentialEpoch) {
+        await forgetSession(
+            message: 'La sesión ya no es válida. Ingresa de nuevo.');
         throw DeliveryApiException(401,
             'La sesión ya no es válida. Ingresa de nuevo con el código de tu correo.');
       }
@@ -113,18 +133,41 @@ class DeliveryApi {
     }
   }
 
-  Future<void> _store(dynamic session) async {
-    _access = session['accessToken'];
-    await _storage.write(
-        key: 'delivery.refresh', value: session['refreshToken']);
+  Future<void> _store(dynamic session, int epoch) {
+    final write = _credentialWrites.catchError((Object _) {}).then((_) async {
+      if (epoch != _credentialEpoch) {
+        throw DeliveryApiException(401, 'La sesión cambió.');
+      }
+      await _storage.write(
+          key: 'delivery.refresh', value: session['refreshToken']);
+      if (epoch != _credentialEpoch) {
+        throw DeliveryApiException(401, 'La sesión cambió.');
+      }
+      _access = session['accessToken'];
+      _locallySignedOut = false;
+    });
+    _credentialWrites = write;
+    return write;
+  }
+
+  Future<void> forgetSession(
+      {String message = 'Sesión cerrada en este dispositivo.'}) {
+    _credentialEpoch++;
+    _locallySignedOut = true;
+    _access = null;
+    final deletion = _credentialWrites
+        .catchError((Object _) {})
+        .then((_) => _storage.delete(key: 'delivery.refresh'));
+    _credentialWrites = deletion;
+    onSessionEnded?.call(message);
+    return deletion;
   }
 
   Future<void> logout() async {
     try {
       await call('/identity/logout', method: 'POST', body: {});
     } finally {
-      _access = null;
-      await _storage.delete(key: 'delivery.refresh');
+      await forgetSession();
     }
   }
 

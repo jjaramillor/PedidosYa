@@ -57,6 +57,40 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
   int destination = 0;
   bool busy = false;
   String? error;
+  String? sessionNotice;
+  void sessionEnded(String message) {
+    if (!mounted) return;
+    stopTracking();
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() {
+      authenticated = false;
+      available = false;
+      order = null;
+      fulfillment = null;
+      offers = [];
+      deliveries = [];
+      earnings = null;
+      userId = null;
+      evidence = null;
+      cashCollected = false;
+      supportRequested = false;
+      supportMessage = null;
+      documents.clear();
+      courierProfile = null;
+      applicationMessage = null;
+      email.clear();
+      code.clear();
+      displayName.clear();
+      pin.clear();
+      reason.clear();
+      challenge = null;
+      destination = 0;
+      backgroundTracking = false;
+      error = null;
+      sessionNotice = message;
+    });
+  }
+
   final displayName = TextEditingController();
   bool registering = false;
   bool acceptedPolicies = false;
@@ -172,6 +206,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    api.onSessionEnded = sessionEnded;
     WidgetsBinding.instance.addObserver(this);
     offerExpiry = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || offers.isEmpty) return;
@@ -183,6 +218,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    api.onSessionEnded = null;
     offerExpiry?.cancel();
     stopTracking();
     WidgetsBinding.instance.removeObserver(this);
@@ -293,6 +329,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
   }
 
   Future<void> login() async {
+    sessionNotice = null;
     dynamic body = {'email': email.text.trim(), 'deviceName': 'App móvil'};
     if (registering) {
       if (!acceptedPolicies) {
@@ -319,6 +356,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
 
   Future<void> verify() async {
     await api.verify(challenge!, code.text);
+    sessionNotice = null;
     authenticated = true;
     challenge = null;
     code.clear();
@@ -622,6 +660,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
               children: [
                 if (busy) const LinearProgressIndicator(),
+                if (sessionNotice != null) Text(sessionNotice!),
                 if (error != null)
                   Padding(
                       padding: const EdgeInsets.symmetric(vertical: 16),
