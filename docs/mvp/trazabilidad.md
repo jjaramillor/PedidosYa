@@ -13,8 +13,8 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | CLI-001 | Direcciones y geolocalización | Customers | `addresses; maps/settings` | Web con mapa; móvil con ubicación |
 | CLI-002 | Validación de cobertura | Configuration | `coverage; quotes` | Web y móvil |
 | CLI-003 | Búsqueda y filtros | Merchants | `catalog/search` | Web y móvil; filtros extendidos en web |
-| CLI-005 | Catálogo y detalle de producto | Merchants | `catalog/branches/{id}` | Web y móvil |
-| CLI-006 | Carrito y totales | Pricing | `cart; quotes` | Web y móvil |
+| CLI-005 | Catálogo y detalle de producto | Merchants | `catalog/branches/{id}` | Web y móvil; detalle Flutter con foto HTTPS, descripción, alérgenos y configurador por grupos (13/12/2026) |
+| CLI-006 | Carrito y totales | Pricing | `cart; quotes` | Web y móvil; Flutter recupera carrito, agrupa opciones iguales, modifica cantidades y exige recuperar estado ante guardado incierto |
 | CLI-007 | Checkout y confirmación | Orders, Payments | `orders; orders/{id}/payment` | Web y móvil; tarjeta real en checkout web |
 | CLI-008 | Seguimiento en tiempo real | Orders, Deliveries | `orders/{id}; deliveries/{id}; /hubs/orders` | Web SignalR y mapa; móvil actualiza cada 10 s |
 | CLI-010 | Calificaciones | Customers | `orders/{id}/rating` | Web y móvil |

@@ -1,6 +1,6 @@
 # TODO del MVP
 
-Control de trabajo actualizado el 3 de diciembre de 2026. Fuente de alcance: las 44 funcionalidades con Entrega = MVP de la sección 7 del documento original, incluyendo las tres «Debería».
+Control de trabajo actualizado el 13 de diciembre de 2026. Fuente de alcance: las 44 funcionalidades con Entrega = MVP de la sección 7 del documento original, incluyendo las tres «Debería».
 
 Una casilla marcada significa que la tarea concreta dispone de evidencia. No equivale a aceptación de todo su dominio ni a autorización de producción. Las funcionalidades de la última sección se marcan únicamente cuando su aceptación integral está documentada.
 
@@ -92,6 +92,16 @@ Bloque móvil del 2 de diciembre: análisis sin observaciones, 36 pruebas Flutte
 - [x] MOB-05 Cancelar pedidos del cliente en pago pendiente/confirmado, con motivo y confirmación. El servidor decide la ventana válida. Conserva clave de intención mientras permanece en la página y consulta estado tras respuesta incierta; descarta lecturas antiguas del seguimiento para que no reviertan el estado visible.
 
 Validación: análisis Flutter sin observaciones, 43 pruebas móviles y 24 de identidad/backend aprobadas (`TestResults/mobile-session-metadata.trx`). APK debug actualizado e instalado en el emulador: `.artifacts/mobile/Delivery-emulator-five-functional-debug.apk`. Las cinco tareas tienen comprobación automatizada; la revisión visual de las nuevas pantallas y la aceptación integral de sus funcionalidades permanecen pendientes.
+
+## Catálogo y carrito móvil: 13 de diciembre de 2026
+
+- [x] MOB-06 Detalle móvil de producto con descripción, foto HTTPS con alternativa si falla y alérgenos declarados por el comercio. No incorpora fotografías nuevas de los restaurantes ni cierra UX-04.
+- [x] MOB-07 Selección de variantes/adicionales agrupados, límites mínimos/máximos, reemplazo de opción exclusiva y total orientativo por cantidad; no permite añadir sin cumplir opciones obligatorias. Precio/stock se vuelven a validar en el servidor.
+- [x] MOB-08 Cantidad al añadir, agrupación de líneas con opciones iguales, controles de unidades en carrito y límite agregado de stock por producto entre variantes. Guarda en servidor antes de sustituir el estado local; invalida cotización al intentar cambiar el carrito.
+- [x] MOB-09 Recuperar carrito guardado al entrar en cliente y mediante actualización explícita. Conserva productos/opciones no disponibles para revisión. Si una respuesta de guardado es incierta, exige leer el carrito guardado antes de calcular o ir al pago; no reenvía la operación automáticamente.
+- [x] MOB-10 Vaciar carrito con confirmación y persistir el vacío antes de retirar líneas de pantalla; la eliminación individual también conserva el estado local si el servidor rechaza o no confirma el cambio.
+
+Análisis Flutter sin observaciones y 47 pruebas aprobadas. APK debug compilado e instalado en el emulador: `.artifacts/mobile/Delivery-emulator-product-cart-debug.apk`. Se verificaron límites de selección, total por cantidad, stock compartido, agrupación sin mutar el carrito original y recuperación tras respuesta perdida. Aceptación visual del nuevo detalle/configurador y cierre integral de CLI-005/006 pendientes.
 
 ## F2 Finanzas y compensaciones
 

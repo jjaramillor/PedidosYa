@@ -101,6 +101,7 @@ class FunctionalApi extends DeliveryApi {
     if (path == '/addresses' || path.startsWith('/catalog/search?')) return [];
     if (path == '/coverage') return {'name': 'Lima QA'};
     if (path == '/payments/settings') return {'provider': 'sandbox'};
+    if (path == '/cart') return null;
     if (path == '/orders') return [order];
     if (path == '/orders/order-1') return order;
     if (path == '/deliveries/order-1') return {'state': orderState};

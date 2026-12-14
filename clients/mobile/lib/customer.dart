@@ -9,6 +9,7 @@ import 'address_book.dart';
 import 'account.dart';
 import 'support_inbox.dart';
 import 'order_history.dart';
+import 'product_details.dart';
 
 class CustomerArea extends StatefulWidget {
   const CustomerArea({super.key, required this.api});
@@ -22,6 +23,9 @@ class _CustomerAreaState extends State<CustomerArea>
   bool busy = false;
   int destination = 0;
   String? error;
+  String? cartNotice;
+  bool cartLoaded = false;
+  bool cartUncertain = false;
   String? addressId;
   double latitude = -12.0464, longitude = -77.0428;
   List<dynamic> addresses = [],
@@ -101,7 +105,113 @@ class _CustomerAreaState extends State<CustomerArea>
     }
     settings = await widget.api.call('/payments/settings');
     orders = await widget.api.call('/orders');
+    if (!cartLoaded) await restoreCart();
     await browse();
+  }
+
+  Future<void> restoreCart() async {
+    cartNotice = null;
+    final saved = await widget.api.call('/cart');
+    final restored = <dynamic>[];
+    if (saved != null && (saved['lines'] as List).isNotEmpty) {
+      List<dynamic> catalogue = [];
+      try {
+        catalogue = (await widget.api
+            .call('/catalog/branches/${saved['branchId']}'))['products'];
+      } catch (_) {
+        cartNotice =
+            'No pudimos comprobar el catálogo del carrito. Puedes reintentar o vaciarlo.';
+      }
+      for (final line in saved['lines']) {
+        final product = catalogue
+            .where((item) => item['id'] == line['productId'])
+            .firstOrNull;
+        final ids = List<String>.from(line['modifierIds']);
+        restored.add({
+          ...Map<String, dynamic>.from(line),
+          'branchId': saved['branchId'],
+          'name': product?['name'] ?? 'Producto no disponible',
+          'optionNames': [
+            for (final option in product?['modifiers'] ?? [])
+              if (ids.contains(option['id'])) option['name']
+          ],
+          'stock': product?['stock'] ?? 0,
+          'unavailable': product == null ||
+              product['available'] != true ||
+              productSelectionError(Map<String, dynamic>.from(product), ids) !=
+                  null,
+        });
+      }
+      cartNotice ??=
+          'Carrito recuperado. Calcula el total para confirmar precios y disponibilidad.';
+    }
+    cart = restored;
+    for (final line in cart) {
+      final total = cart
+          .where((other) => other['productId'] == line['productId'])
+          .fold<int>(0, (sum, other) => sum + other['quantity'] as int);
+      if (total > line['stock']) line['unavailable'] = true;
+    }
+    cartLoaded = true;
+    cartUncertain = false;
+    quote = null;
+    checkoutId = null;
+  }
+
+  Future<void> commitCart(List<dynamic> next, String branchId) async {
+    quote = null;
+    checkoutId = null;
+    try {
+      await widget.api.call('/cart', method: 'PUT', body: {
+        'branchId': branchId,
+        'lines': next
+            .map((line) => {
+                  'productId': line['productId'],
+                  'quantity': line['quantity'],
+                  'modifierIds': line['modifierIds']
+                })
+            .toList()
+      });
+    } catch (exception) {
+      cartUncertain =
+          exception is! DeliveryApiException || exception.statusCode >= 500;
+      cartNotice = cartUncertain
+          ? 'No pudimos confirmar el carrito. Actualiza el carrito guardado antes de calcular o confirmar.'
+          : 'El servidor rechazó el cambio. Revisa la disponibilidad o actualiza el carrito.';
+      rethrow;
+    }
+    cart = next;
+    cartUncertain = false;
+    quote = null;
+    checkoutId = null;
+    cartNotice = null;
+  }
+
+  Future<void> changeQuantity(int index, int quantity) async {
+    if (quantity < 1 || quantity > 99) return;
+    final next = cart.map((line) => Map<String, dynamic>.from(line)).toList();
+    next[index]['quantity'] = quantity;
+    await commitCart(next, cart.first['branchId']);
+  }
+
+  Future<void> clearCart() async {
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('¿Vaciar carrito?'),
+                content:
+                    const Text('Se quitarán los productos de este pedido.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Conservar')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Vaciar carrito')),
+                ]));
+    if (confirmed == true && mounted && cart.isNotEmpty) {
+      await commitCart([], cart.first['branchId']);
+    }
   }
 
   Future<void> browse() async {
@@ -202,54 +312,20 @@ class _CustomerAreaState extends State<CustomerArea>
   }
 
   Future<void> add(dynamic product) async {
-    if (cart.isNotEmpty && cart.first['branchId'] != branch['id']) {
-      throw Exception('Vacía el carrito antes de cambiar de restaurante.');
-    }
-    final selected = <String>{};
-    if (product['modifiers'].isNotEmpty) {
-      if (!mounted) return;
-      final accepted = await showDialog<bool>(
-          context: context,
-          builder: (context) => StatefulBuilder(
-              builder: (context, update) => AlertDialog(
-                      title: Text(product['name']),
-                      content: SingleChildScrollView(
-                          child:
-                              Column(mainAxisSize: MainAxisSize.min, children: [
-                        for (final option in product['modifiers'])
-                          CheckboxListTile(
-                              title: Text(
-                                  '${option['name']} (+${money(option['price'])})'),
-                              subtitle: Text(option['group']),
-                              value: selected.contains(option['id']),
-                              onChanged: (value) => update(() {
-                                    if (value == true) {
-                                      selected.add(option['id']);
-                                    } else {
-                                      selected.remove(option['id']);
-                                    }
-                                  }))
-                      ])),
-                      actions: [
-                        TextButton(
-                            onPressed: () => Navigator.pop(context, false),
-                            child: const Text('Cancelar')),
-                        FilledButton(
-                            onPressed: () => Navigator.pop(context, true),
-                            child: const Text('Añadir'))
-                      ])));
-      if (accepted != true) return;
-    }
-    cart.add({
-      'branchId': branch['id'],
-      'productId': product['id'],
-      'name': product['name'],
-      'quantity': 1,
-      'modifierIds': selected.toList()
-    });
-    quote = null;
-    checkoutId = null;
-    await saveCart();
+    final item = Map<String, dynamic>.from(product);
+    final already = cart
+        .where((line) => line['productId'] == item['id'])
+        .fold<int>(0, (sum, line) => sum + line['quantity'] as int);
+    final selected = await Navigator.push<Map<String, dynamic>>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => ProductDetails(
+                product: item,
+                remainingStock: (item['stock'] as int) - already)));
+    if (selected == null || !mounted) return;
+    final next = addCartSelection(cart, item, branch['id'],
+        selected['quantity'], List<String>.from(selected['modifierIds']));
+    await commitCart(next, branch['id']);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: const Text('Añadido a tu carrito'),
@@ -275,6 +351,10 @@ class _CustomerAreaState extends State<CustomerArea>
   }
 
   Future<void> calculate() async {
+    if (cartUncertain) {
+      throw Exception(
+          'Actualiza el carrito guardado antes de calcular el total.');
+    }
     if (addressId == null || cart.isEmpty) {
       throw Exception('Selecciona una dirección y añade productos.');
     }
@@ -309,6 +389,9 @@ class _CustomerAreaState extends State<CustomerArea>
   }
 
   Future<void> webCheckout() async {
+    if (cartUncertain) {
+      throw Exception('Actualiza el carrito guardado antes de ir al pago.');
+    }
     await saveCart();
     final uri = Uri.parse(const String.fromEnvironment('WEB_URL',
         defaultValue: 'https://localhost:4200'));
@@ -599,13 +682,9 @@ class _CustomerAreaState extends State<CustomerArea>
                               title: Text(product['name']),
                               subtitle: Text(
                                   '${product['description']} · ${money(product['price'])}'),
-                              trailing: IconButton(
-                                  icon: const Icon(Icons.add),
-                                  onPressed: busy ||
-                                          !product['available'] ||
-                                          product['stock'] == 0
-                                      ? null
-                                      : () => run(() => add(product)))))
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap:
+                                  busy ? null : () => run(() => add(product))))
                   ],
                 ],
                 if (destination == 1) ...[
@@ -615,25 +694,59 @@ class _CustomerAreaState extends State<CustomerArea>
                     const Text(
                         'Tu carrito está vacío. Explora restaurantes para añadir algo rico.'),
                   if (cart.isNotEmpty) ...[
+                    if (cartNotice != null) Text(cartNotice!),
+                    OutlinedButton(
+                        onPressed: busy ? null : () => run(clearCart),
+                        child: const Text('Vaciar carrito')),
+                    TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => run(() async {
+                                  cartNotice = null;
+                                  await restoreCart();
+                                }),
+                        child: const Text('Actualizar carrito guardado')),
                     const Divider(),
                     for (var i = 0; i < cart.length; i++)
                       ListTile(
                           title: Text(
                               '${cart[i]['quantity']} × ${cart[i]['name']}'),
+                          subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text((cart[i]['optionNames'] as List? ?? [])
+                                    .join(', ')),
+                                if (cart[i]['unavailable'] == true)
+                                  const Text(
+                                      'Revisa la disponibilidad de este producto antes de confirmar.'),
+                                Row(children: [
+                                  IconButton(
+                                      tooltip: 'Reducir unidades',
+                                      onPressed:
+                                          busy || cart[i]['quantity'] <= 1
+                                              ? null
+                                              : () => run(() => changeQuantity(
+                                                  i, cart[i]['quantity'] - 1)),
+                                      icon: const Icon(Icons.remove)),
+                                  IconButton(
+                                      tooltip: 'Aumentar unidades',
+                                      onPressed:
+                                          busy || cart[i]['quantity'] >= 99
+                                              ? null
+                                              : () => run(() => changeQuantity(
+                                                  i, cart[i]['quantity'] + 1)),
+                                      icon: const Icon(Icons.add)),
+                                ]),
+                              ]),
                           trailing: IconButton(
                               icon: const Icon(Icons.delete_outline),
                               onPressed: busy
                                   ? null
                                   : () => run(() async {
                                         final branchId = cart[i]['branchId'];
-                                        cart.removeAt(i);
-                                        quote = null;
-                                        await widget.api.call('/cart',
-                                            method: 'PUT',
-                                            body: {
-                                              'branchId': branchId,
-                                              'lines': lines()
-                                            });
+                                        final next = List<dynamic>.from(cart)
+                                          ..removeAt(i);
+                                        await commitCart(next, branchId);
                                       }))),
                     TextField(
                         controller: coupon,

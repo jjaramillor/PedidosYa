@@ -12,6 +12,7 @@ class DiscoveryApi extends DeliveryApi {
       {String method = 'GET', Object? body, bool retry = true}) async {
     if (path == '/addresses' || path == '/orders') return [];
     if (path == '/payments/settings') return {'provider': 'sandbox'};
+    if (path == '/cart') return null;
     if (path == '/coverage') {
       if (!covered) throw Exception('Fuera de cobertura');
       return {'name': 'Lima QA'};
