@@ -153,6 +153,16 @@ Accesos desde Entregas: Zona y disponibilidad / Entregas finalizadas; desde Gana
 
 [Evidencia y límites](docs/mvp/gestion-cupones.md). Revisión visual y aceptación integral PRO-001 pendientes; no supone aceptación de acuerdos de financiación del piloto.
 
+## Cinco funciones operativas de soporte: 13 de diciembre de 2026
+
+- [x] IMP-SUP-01 Cola con filtros de casos activos/resueltos/cerrados/SLA vencido, asignados a mí/sin asignar, asunto/pedido y prioridad por vencimiento. Indica que filtra los últimos 200 casos cargados; recarga explícita.
+- [x] IMP-SUP-02 Tomar/liberar casos abiertos mediante asignación propia atómica, sin robar casos de otros operadores. Reintentos del mismo estado no repiten auditoría. Al resolver se conserva el responsable actual bajo bloqueo, sin borrarlo por un formulario desactualizado.
+- [x] IMP-SUP-03 Responder desde Administración con borrador y operación estable por caso/mensaje. PUT idempotente conserva un solo mensaje e historial ante concurrencia o respuesta perdida; una operación con contenido distinto se rechaza. Mensajes nuevos bloqueados tras resolución/cierre.
+- [x] IMP-SUP-04 Adjuntar imagen/PDF propio a un caso abierto, hasta 20 evidencias, con validación del archivo en el servidor. Separa subida y vínculo; tras fallo del vínculo permite reintentarlo sin subir otra copia. Vista de imagen disponible en la sección de soporte.
+- [x] IMP-SUP-05 Historial autorizado de apertura, asignación/liberación, mensajes, evidencias y cambios de estado; últimos 200 eventos con fecha/actor. Registra cambios nuevos sin reconstruir historia anterior.
+
+Entrada: Administración → Soporte. [Evidencia y límites](docs/mvp/soporte-operativo.md). Revisión visual y aceptación integral ADM-006 pendientes; no se acredita una revisión visual de descargas PDF.
+
 ## F2 Finanzas y compensaciones
 
 - [x] F2-01 Probar devolución parcial y total tras captura sandbox, reintentos concurrentes, auditoría única, conflicto de clave y reversión contable sin duplicados. [Evidencia](docs/mvp/validacion-local.md#reembolsos-tras-captura).

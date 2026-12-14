@@ -15,6 +15,7 @@ execFileSync(process.execPath, [
   path.join(web, 'src/app/kitchen-queue.ts'),
   path.join(web, 'src/app/merchant-catalog.ts'),
   path.join(web, 'src/app/coupon-controls.ts'),
+  path.join(web, 'src/app/support-controls.ts'),
   '--target',
   'ES2022',
   '--module',
@@ -26,6 +27,62 @@ execFileSync(process.execPath, [
 ]);
 const { TrackingSession, TrackingRefresh } = require(path.join(output, 'tracking-session.js'));
 const { acceptanceSeconds, kitchenQueue } = require(path.join(output, 'kitchen-queue.js'));
+const { supportQueue, SupportReplyIntent } = require(path.join(output, 'support-controls.js'));
+test('support queue prioritizes oldest active SLA and combines owner state and text filters', () => {
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  const rows = [
+    {
+      id: 'closed',
+      state: 'closed',
+      dueAt: '2026-12-13T09:00:00Z',
+      subject: 'Cerrado',
+      orderId: 'o0',
+      assignedTo: null,
+    },
+    {
+      id: 'late',
+      state: 'open',
+      dueAt: '2026-12-13T11:00:00Z',
+      subject: 'Demora',
+      orderId: 'o1',
+      assignedTo: 'me',
+    },
+    {
+      id: 'new',
+      state: 'investigating',
+      dueAt: '2026-12-13T13:00:00Z',
+      subject: 'Ayuda',
+      orderId: 'o2',
+      assignedTo: null,
+    },
+  ];
+  assert.deepEqual(
+    supportQueue(rows, 'all', 'all', '', 'me', now).map((r) => r.id),
+    ['late', 'new', 'closed'],
+  );
+  assert.deepEqual(
+    supportQueue(rows, 'overdue', 'mine', 'DEMORA', 'me', now).map((r) => r.id),
+    ['late'],
+  );
+  assert.deepEqual(
+    supportQueue(rows, 'active', 'unassigned', 'o2', 'me', now).map((r) => r.id),
+    ['new'],
+  );
+  assert.equal(rows[0].id, 'closed');
+});
+test('support reply retries preserve operation only for the same case and trimmed message', () => {
+  let sequence = 0;
+  const intent = new SupportReplyIntent(() => String(++sequence));
+  assert.equal(intent.operation('a', ' Hola ').id, intent.operation('a', 'Hola').id);
+  const original = intent.operation('a', 'Hola').id;
+  assert.notEqual(intent.operation('b', 'Hola').id, original);
+  const second = intent.operation('b', 'Hola').id;
+  assert.notEqual(intent.operation('b', 'Otro').id, second);
+  intent.complete();
+  assert.notEqual(intent.operation('a', 'Hola').id, original);
+  assert.throws(() => intent.operation('a', ' '));
+  assert.throws(() => intent.operation('a', 'x'.repeat(3001)));
+});
 const { couponPayload, couponStatus, localCouponDate } = require(
   path.join(output, 'coupon-controls.js'),
 );

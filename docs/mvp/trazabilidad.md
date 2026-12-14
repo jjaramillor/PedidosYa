@@ -47,6 +47,6 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | ADM-003 | Tarifas y comisiones | Configuration, Pricing | `admin/zones; quotes` | Web administración |
 | ADM-004 | Monitoreo global de pedidos | Orders | `orders; orders/{id}; orders/{id}/timeline` | Web administración |
 | ADM-005 | Intervención y reasignación | Orders, Dispatch, Deliveries | `orders/{id}/actions; admin/orders/{id}/courier` | Web administración; retiro bloquea cancelación/reasignación |
-| ADM-006 | Casos, SLA y evidencias | Support | `support/cases; support/cases/{id}; support/cases/{id}/notes` | Web/móvil apertura; web administración atención y evidencia |
+| ADM-006 | Casos, SLA y evidencias | Support | `support/cases; support/cases/{id}; notes; assignment; evidence; history` | Web/móvil apertura; administración con cola SLA, asignación propia, respuesta idempotente e historial ([evidencia](soporte-operativo.md)) |
 | ADM-007 | Parámetros y feature flags | Configuration | `admin/parameters` | Web flags; parámetros adicionales por API |
 | ADM-008 | Auditoría | Configuration, Identity | `admin/audit; identity/admin/audit` | Web y API; razones, actor, correlación |

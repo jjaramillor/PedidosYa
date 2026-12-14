@@ -5,6 +5,7 @@ import { Api } from './api';
 import { SettlementViewer } from './settlement-viewer';
 import { RefundIntent } from './refund-intent';
 import { couponPayload, couponStatus, localCouponDate } from './coupon-controls';
+import { caseLabels, supportQueue, SupportReplyIntent } from './support-controls';
 import { visibleAdminSections, canDeleteCustomRole, AdminRole } from './admin-sections';
 
 @Component({
@@ -114,6 +115,96 @@ export class AdminWorkspace implements OnInit, OnDestroy {
   parameters = signal<any[]>([]);
   audit = signal<any[]>([]);
   cases = signal<any[]>([]);
+  supportState = 'active';
+  supportAssignee = 'all';
+  supportSearch = '';
+  supportUserId = '';
+  supportReply = '';
+  caseEvents = signal<any[]>([]);
+  pendingCaseEvidence: string | null = null;
+  private replyIntent = new SupportReplyIntent(() => crypto.randomUUID());
+  readonly caseLabels = caseLabels;
+  caseQueue() {
+    return supportQueue(
+      this.cases(),
+      this.supportState,
+      this.supportAssignee,
+      this.supportSearch,
+      this.supportUserId,
+      this.api.serverNow(),
+    );
+  }
+  caseOpen() {
+    return ['open', 'investigating'].includes(this.selectedCase()?.case.state);
+  }
+  async loadCases() {
+    this.supportUserId = (await this.api.call('/identity/me')).id;
+    this.cases.set(await this.api.call('/support/cases'));
+  }
+  async assignCase(assigned: boolean) {
+    const id = this.selectedCase().case.id;
+    await this.api.call('/support/cases/' + id + '/assignment', 'PUT', { assigned }, false);
+    await this.openCase(id);
+    await this.loadCases();
+  }
+  async replyCase() {
+    const id = this.selectedCase().case.id;
+    const intent = this.replyIntent.operation(id, this.supportReply);
+    await this.api.call(
+      '/support/cases/' + id + '/notes/' + intent.id,
+      'PUT',
+      { message: intent.message },
+      false,
+    );
+    this.replyIntent.complete();
+    this.supportReply = '';
+    await this.openCase(id);
+    this.notice.set('Respuesta registrada.');
+  }
+  async uploadSupportEvidence(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const id = this.selectedCase().case.id;
+    if (file.size > 5242880) throw new Error('El archivo debe pesar como máximo 5 MB.');
+    const data = new FormData();
+    data.append('file', file);
+    const document = await this.api.call('/documents', 'POST', data, false);
+    this.pendingCaseEvidence = document.id;
+    input.value = '';
+    await this.attachSupportEvidence(id);
+  }
+  async attachSupportEvidence(id = this.selectedCase().case.id) {
+    if (!this.pendingCaseEvidence) return;
+    await this.api.call(
+      '/support/cases/' + id + '/evidence/' + this.pendingCaseEvidence,
+      'PUT',
+      {},
+      false,
+    );
+    this.pendingCaseEvidence = null;
+    await this.openCase(id);
+    this.notice.set('Evidencia vinculada al caso.');
+  }
+  async loadCaseHistory() {
+    this.caseEvents.set(
+      await this.api.call('/support/cases/' + this.selectedCase().case.id + '/history'),
+    );
+  }
+  caseEventLabel(kind: string) {
+    return (
+      (
+        {
+          opened: 'Caso abierto',
+          claimed: 'Operador tomó el caso',
+          released: 'Operador liberó el caso',
+          'note-added': 'Mensaje registrado',
+          'evidence-added': 'Evidencia adjuntada',
+          'state-updated': 'Estado actualizado',
+        } as Record<string, string>
+      )[kind] || 'Cambio registrado'
+    );
+  }
   reason = '';
   courierId = '';
   selectedOrder = signal<any>(null);
@@ -276,7 +367,7 @@ export class AdminWorkspace implements OnInit, OnDestroy {
       this.parameters.set(await this.api.call('/admin/parameters'));
     }
     if (this.can('platform.audit.read')) this.audit.set(await this.api.call('/admin/audit'));
-    if (this.can('support.manage')) this.cases.set(await this.api.call('/support/cases'));
+    if (this.can('support.manage')) await this.loadCases();
   }
   private requiredReason() {
     if (!this.reason.trim()) throw new Error('Indica un motivo antes de modificar la operación.');
@@ -422,14 +513,34 @@ export class AdminWorkspace implements OnInit, OnDestroy {
     this.reconciliation.set(await this.api.call('/admin/payments/reconcile', 'POST', {}));
   }
   async openCase(id: string) {
-    this.selectedCase.set(await this.api.call('/support/cases/' + id));
+    if (this.selectedCase()?.case.id !== id) {
+      this.selectedCase.set(null);
+      this.caseEvents.set([]);
+      this.supportReply = '';
+      this.replyIntent.complete();
+      this.pendingCaseEvidence = null;
+      this.payment.set(null);
+      this.closeDocument();
+    }
+    const detail = await this.api.call('/support/cases/' + id);
+    this.selectedCase.set(detail);
+    this.caseState = detail.case.state;
+    this.resolution = detail.resolution || '';
+    this.caseEvents.set([]);
+    await this.loadCaseHistory();
   }
   async resolve() {
-    await this.api.call('/support/cases/' + this.selectedCase().case.id, 'PUT', {
-      state: this.caseState,
-      resolution: this.resolution,
-      assignedTo: null,
-    });
+    await this.api.call(
+      '/support/cases/' + this.selectedCase().case.id,
+      'PUT',
+      {
+        state: this.caseState,
+        resolution: this.resolution,
+        assignedTo: this.selectedCase().case.assignedTo,
+        preserveAssignment: true,
+      },
+      false,
+    );
     await this.openCase(this.selectedCase().case.id);
     await this.reload();
   }

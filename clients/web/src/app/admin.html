@@ -537,15 +537,84 @@
 @if (can('support.manage')) {
   <section class="panel" [hidden]="section() !== 'support'">
     <h2>Soporte y SLA</h2>
-    @for (item of cases(); track item.id) {
+    <div class="row">
+      <label
+        >Estado de caso<select [(ngModel)]="supportState">
+          <option value="active">Abiertos y en investigación</option>
+          <option value="overdue">SLA vencido</option>
+          <option value="all">Todos</option>
+          <option value="resolved">Resueltos</option>
+          <option value="closed">Cerrados</option>
+        </select></label
+      >
+      <label
+        >Responsable<select [(ngModel)]="supportAssignee">
+          <option value="all">Todos</option>
+          <option value="mine">Mis casos</option>
+          <option value="unassigned">Sin asignar</option>
+        </select></label
+      >
+      <label
+        >Buscar caso<input [(ngModel)]="supportSearch" placeholder="Asunto o ID del pedido"
+      /></label>
+      <button class="secondary" [disabled]="busy()" (click)="run(loadCases.bind(this))">
+        Actualizar cola de soporte
+      </button>
+    </div>
+    <p>
+      {{ caseQueue().length }} de {{ cases().length }} casos cargados (últimos 200). Casos activos
+      ordenados por vencimiento de SLA; actualiza para comprobar estado.
+    </p>
+    @for (item of caseQueue(); track item.id) {
       <p>
-        {{ item.subject }} · {{ item.state }} · Vence {{ item.dueAt | date: 'short' }}
+        {{ item.subject }} · {{ caseLabels[item.state] }} · Vence {{ item.dueAt | date: 'short' }} ·
+        {{
+          item.assignedTo === supportUserId
+            ? 'Asignado a mí'
+            : item.assignedTo
+              ? 'Otro operador'
+              : 'Sin asignar'
+        }}
         {{ item.overdue ? '— Vencido' : '' }}
         <button class="secondary" (click)="run(openCase.bind(this, item.id))">Atender</button>
       </p>
+    } @empty {
+      <p>No hay casos para estos filtros.</p>
     }
     @if (selectedCase()) {
+      <h3>{{ selectedCase().case.subject }} · {{ caseLabels[selectedCase().case.state] }}</h3>
+      <button
+        class="secondary"
+        [disabled]="busy()"
+        (click)="run(openCase.bind(this, selectedCase().case.id))"
+      >
+        Actualizar caso
+      </button>
+      @if (caseOpen()) {
+        @if (!selectedCase().case.assignedTo) {
+          <button [disabled]="busy()" (click)="run(assignCase.bind(this, true))">
+            Tomar este caso
+          </button>
+        } @else if (selectedCase().case.assignedTo === supportUserId) {
+          <button class="secondary" [disabled]="busy()" (click)="run(assignCase.bind(this, false))">
+            Liberar mi caso
+          </button>
+        } @else {
+          <p>El caso tiene otro operador asignado.</p>
+        }
+      }
       <p>{{ selectedCase().description }}</p>
+      @if (documentPreview(); as preview) {
+        <figure>
+          <figcaption>{{ preview.name }}</figcaption>
+          <img class="document-preview" [src]="preview.url" alt="Evidencia del caso" /><button
+            class="secondary"
+            (click)="closeDocument()"
+          >
+            Cerrar evidencia
+          </button>
+        </figure>
+      }
       @if (can('payments.refund') || can('finance.manage')) {
         @if (payment()?.orderId === selectedCase().order.id) {
           <p>
@@ -572,14 +641,79 @@
       @for (note of selectedCase().notes; track $index) {
         <p>{{ note.message }} · {{ note.at | date: 'short' }}</p>
       }
+      @if (caseOpen()) {
+        <label
+          >Respuesta al solicitante<textarea
+            maxlength="3000"
+            [(ngModel)]="supportReply"
+            [disabled]="busy()"
+          ></textarea>
+        </label>
+        <p>
+          El mensaje será visible para quien abrió el caso. Si el envío falla, consulta la
+          conversación o reintenta el mismo borrador sin cambiarlo.
+        </p>
+        <button [disabled]="busy() || !supportReply.trim()" (click)="run(replyCase.bind(this))">
+          Enviar respuesta
+        </button>
+        <label
+          >Adjuntar evidencia al caso (imagen o PDF, hasta 5 MB)<input
+            type="file"
+            accept="image/jpeg,image/png,application/pdf"
+            [disabled]="busy() || !!pendingCaseEvidence"
+            (change)="run(uploadSupportEvidence.bind(this, $event))"
+        /></label>
+        @if (pendingCaseEvidence) {
+          <p>Archivo subido, vínculo sin confirmar. Reintenta sin volver a subirlo.</p>
+          <button
+            class="secondary"
+            [disabled]="busy()"
+            (click)="run(attachSupportEvidence.bind(this, selectedCase().case.id))"
+          >
+            Reintentar vínculo de evidencia
+          </button>
+        }
+      }
+      <details>
+        <summary>Historial de cambios del caso</summary>
+        <p>
+          Últimos 200 cambios registrados desde la incorporación del historial. No reconstruye
+          cambios antiguos.
+        </p>
+        <button class="secondary" [disabled]="busy()" (click)="run(loadCaseHistory.bind(this))">
+          Actualizar historial del caso
+        </button>
+        @for (event of caseEvents(); track event.id) {
+          <p>
+            {{ event.at | date: 'short' }} · {{ caseEventLabel(event.kind) }}
+            {{ caseLabels[event.detail] || '' }} ·
+            {{ event.actor === supportUserId ? 'Mi cuenta' : 'Participante del caso' }}
+          </p>
+        } @empty {
+          <p>No hay cambios registrados.</p>
+        }
+      </details>
       <label
-        >Estado<select [(ngModel)]="caseState">
+        >Estado<select
+          [(ngModel)]="caseState"
+          [disabled]="busy() || selectedCase().case.state === 'closed'"
+        >
+          <option value="open">Abierto</option>
           <option value="investigating">En investigación</option>
           <option value="resolved">Resuelto</option>
           <option value="closed">Cerrado</option>
         </select></label
-      ><label>Resolución<textarea [(ngModel)]="resolution"></textarea></label
-      ><button (click)="run(resolve.bind(this))">Guardar resolución</button>
+      ><label
+        >Resolución<textarea
+          [(ngModel)]="resolution"
+          [disabled]="busy() || selectedCase().case.state === 'closed'"
+        ></textarea></label
+      ><button
+        [disabled]="busy() || selectedCase().case.state === 'closed' || !resolution.trim()"
+        (click)="run(resolve.bind(this))"
+      >
+        Guardar resolución
+      </button>
     }
   </section>
 }
