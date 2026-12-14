@@ -17,6 +17,7 @@ import 'settlement_details.dart';
 import 'courier_work.dart';
 import 'courier_history.dart';
 import 'earnings_movements.dart';
+import 'otp_flow.dart';
 
 void main() => runApp(const DeliveryApp());
 
@@ -56,6 +57,28 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
   final pin = TextEditingController();
   final reason = TextEditingController();
   String? challenge;
+  String? otpEmail, otpPath;
+  DateTime? otpExpires;
+  Map<String, dynamic>? otpRequest;
+  late final otpCooldown = OtpCooldown(() => now);
+  int get otpSeconds {
+    final remaining = otpExpires?.difference(now).inMilliseconds ?? 0;
+    return remaining <= 0 ? 0 : (remaining / 1000).ceil();
+  }
+
+  void changeOtpEmail() {
+    setState(() {
+      challenge = null;
+      otpExpires = null;
+      otpEmail = null;
+      otpRequest = null;
+      otpPath = null;
+      code.clear();
+      error = null;
+      acceptedPolicies = false;
+    });
+  }
+
   bool authenticated = false;
   int destination = 0;
   bool busy = false;
@@ -89,6 +112,10 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
       challenge = null;
       destination = 0;
       backgroundTracking = false;
+      otpEmail = null;
+      otpExpires = null;
+      otpPath = null;
+      otpRequest = null;
       error = null;
       sessionNotice = message;
     });
@@ -212,7 +239,12 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
     api.onSessionEnded = sessionEnded;
     WidgetsBinding.instance.addObserver(this);
     offerExpiry = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || offers.isEmpty) return;
+      if (!mounted) return;
+      if (!authenticated &&
+          (challenge != null || otpCooldown.remaining(email.text) > 0)) {
+        setState(() {});
+      }
+      if (offers.isEmpty) return;
       final active = actionableOffers(offers, now);
       if (active.length != offers.length) setState(() => offers = active);
     });
@@ -264,7 +296,9 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
       await work();
     } catch (exception) {
       if (mounted) {
-        if (exception is DeliveryApiException && exception.statusCode == 401) {
+        if (exception is DeliveryApiException &&
+            exception.statusCode == 401 &&
+            authenticated) {
           stopTracking();
           authenticated = false;
           available = false;
@@ -334,6 +368,11 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
 
   Future<void> login() async {
     sessionNotice = null;
+    final target = email.text.trim();
+    if (otpCooldown.remaining(target) > 0) {
+      throw Exception(
+          'Espera antes de solicitar otro código para este correo.');
+    }
     dynamic body = {'email': email.text.trim(), 'deviceName': 'App móvil'};
     if (registering) {
       if (!acceptedPolicies) {
@@ -351,18 +390,68 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
         'privacyVersion': policies['privacyVersion']
       };
     }
-    final result = await api.call(
-        registering ? '/identity/otp/request' : '/identity/login',
-        method: 'POST',
-        body: body);
-    challenge = result['challengeId'];
+    await requestOtp(registering ? '/identity/otp/request' : '/identity/login',
+        Map<String, dynamic>.from(body));
+  }
+
+  Future<void> requestOtp(String path, Map<String, dynamic> body) async {
+    final target = body['email'] as String;
+    try {
+      final result =
+          await api.call(path, method: 'POST', body: body, retry: false);
+      challenge = result['challengeId'];
+      otpEmail = target;
+      otpPath = path;
+      otpRequest = Map<String, dynamic>.from(body);
+      otpExpires = DateTime.tryParse(result['expiresAt']?.toString() ?? '');
+      otpCooldown.wait(
+          target, (result['retryAfterSeconds'] as num?)?.toInt() ?? 60);
+      code.clear();
+    } catch (e) {
+      if (e is DeliveryApiException && e.statusCode == 429) {
+        otpCooldown.wait(
+            target, e.retryAfterSeconds > 0 ? e.retryAfterSeconds : 60);
+      } else if (e is! DeliveryApiException || e.statusCode >= 500) {
+        otpCooldown.wait(target, 60);
+        throw Exception(
+            'No pudimos confirmar el envío. Si llega un código puedes usarlo solo si tienes una solicitud activa; espera antes de solicitar otro.');
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> resendOtp() async {
+    if (otpRequest == null ||
+        otpPath == null ||
+        otpCooldown.remaining(otpEmail ?? '') > 0) return;
+    // An uncertain resend may have invalidated the previous code. Do not verify that old challenge.
+    final path = otpPath!;
+    final body = Map<String, dynamic>.from(otpRequest!);
+    challenge = null;
+    otpExpires = null;
+    code.clear();
+    await requestOtp(path, body);
   }
 
   Future<void> verify() async {
-    await api.verify(challenge!, code.text);
+    if (challenge == null ||
+        otpSeconds == 0 ||
+        !RegExp(r'^\d{6}$').hasMatch(code.text)) {
+      throw Exception('Ingresa seis dígitos de un código vigente.');
+    }
+    try {
+      await api.verify(challenge!, code.text);
+    } on DeliveryApiException catch (e) {
+      if (e.statusCode == 401) code.clear();
+      rethrow;
+    }
     sessionNotice = null;
     authenticated = true;
     challenge = null;
+    otpEmail = null;
+    otpExpires = null;
+    otpPath = null;
+    otpRequest = null;
     code.clear();
     await loadProfile();
     await reload();
@@ -690,6 +779,8 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                       icon: Icons.near_me_outlined),
                   TextField(
                       controller: email,
+                      enabled: !busy && challenge == null,
+                      onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(labelText: 'Correo'),
                       keyboardType: TextInputType.emailAddress),
                   if (registering && challenge == null) ...[
@@ -716,19 +807,50 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                             : 'Crear una cuenta')),
                   if (challenge == null)
                     FilledButton(
-                        onPressed: busy ? null : () => run(login),
-                        child: const Text('Enviar código'))
+                        onPressed: busy || otpCooldown.remaining(email.text) > 0
+                            ? null
+                            : () => run(login),
+                        child: Text(otpCooldown.remaining(email.text) > 0
+                            ? 'Enviar código en ${otpCooldown.remaining(email.text)} s'
+                            : 'Enviar código'))
                   else ...[
+                    Text('Solicitud para $otpEmail'),
+                    Text(otpSeconds > 0
+                        ? 'Código válido por $otpSeconds s'
+                        : 'El código venció. Solicita uno nuevo.'),
                     TextField(
                         controller: code,
+                        enabled: !busy && otpSeconds > 0,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly
+                        ],
+                        autofillHints: const [AutofillHints.oneTimeCode],
+                        onChanged: (_) => setState(() {}),
                         decoration:
                             const InputDecoration(labelText: 'Código OTP'),
                         keyboardType: TextInputType.number,
                         maxLength: 6),
                     FilledButton(
-                        onPressed: busy ? null : () => run(verify),
-                        child: const Text('Confirmar'))
-                  ]
+                        onPressed: busy ||
+                                otpSeconds == 0 ||
+                                !RegExp(r'^\d{6}$').hasMatch(code.text)
+                            ? null
+                            : () => run(verify),
+                        child: const Text('Confirmar')),
+                    OutlinedButton(
+                        onPressed:
+                            busy || otpCooldown.remaining(otpEmail ?? '') > 0
+                                ? null
+                                : () => run(resendOtp),
+                        child: Text(otpCooldown.remaining(otpEmail ?? '') > 0
+                            ? 'Reenviar código en ${otpCooldown.remaining(otpEmail ?? '')} s'
+                            : 'Reenviar código')),
+                    TextButton(
+                        onPressed: busy ? null : changeOtpEmail,
+                        child: const Text('Cambiar correo')),
+                  ],
+                  const Text(
+                      'Si no llega, revisa correo no deseado y que la dirección sea correcta. Solicitar un código nuevo invalida el anterior.'),
                 ],
                 if (authenticated) ...[
                   if (order == null) ...[

@@ -5,7 +5,9 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
 class DeliveryApiException implements Exception {
-  DeliveryApiException(this.statusCode, this.message, [this.code = '']);
+  DeliveryApiException(this.statusCode, this.message,
+      [this.code = '', this.retryAfterSeconds = 0]);
+  final int retryAfterSeconds;
   final String code;
   final int statusCode;
   final String message;
@@ -119,7 +121,11 @@ class DeliveryApi {
                   value['title'] ??
                   'No se pudo completar la operación.'
               : 'Servicio no disponible.',
-          value is Map ? value['code']?.toString() ?? '' : '');
+          value is Map ? value['code']?.toString() ?? '' : '',
+          response.statusCode == 429
+              ? (int.tryParse(response.headers['retry-after'] ?? '') ?? 60)
+                  .clamp(1, 3600)
+              : 0);
     }
     return value;
   }

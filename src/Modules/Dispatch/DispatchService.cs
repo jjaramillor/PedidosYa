@@ -205,5 +205,14 @@ public sealed class DispatchService(NpgsqlDataSource source,IOrderDirectory orde
   caller.RequirePermission("participants.manage");await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT id,vehicle,status,available,documents FROM dispatch.couriers ORDER BY id LIMIT 200");
   await using var reader=await query.ExecuteReaderAsync(ct);var result=new List<object>();while(await reader.ReadAsync(ct))result.Add(new{Id=reader.GetGuid(0),Vehicle=reader.GetString(1),Status=reader.GetString(2),Available=reader.GetBoolean(3),DocumentIds=Decode<string[]>(reader.GetString(4))});return result.ToArray();
  }
+ public async Task PurgeAvailabilityAsync(CancellationToken ct)
+ {
+  // Availability positions older than 24h are not eligible for dispatch (freshness is 2 minutes).
+  // The delivery's separate active tracking and accepted assignment are deliberately preserved.
+  await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);
+  await GateAsync(db,tx,"dispatch.assignment",ct);
+  await ExecuteAsync(db,tx,"UPDATE dispatch.couriers SET available=false,zone_id=NULL,latitude=NULL,longitude=NULL,located_at=NULL WHERE located_at<@cutoff",ct,("cutoff",clock.GetUtcNow().AddHours(-24)));
+  await tx.CommitAsync(ct);
+ }
 }
 

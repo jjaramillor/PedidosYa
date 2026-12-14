@@ -122,6 +122,7 @@ public sealed class MvpMaintenance(IServiceScopeFactory scopes,IConfiguration co
     foreach(var item in await s.GetRequiredService<OrderService>().ListAsync(new(Guid.Empty,true,"maintenance"),null,stoppingToken))
      if(item.State is "accepted" or "preparing" or "ready")await s.GetRequiredService<DispatchService>().OfferAsync(item.Id,stoppingToken);
     await s.GetRequiredService<DeliveryService>().PurgeLocationsAsync(stoppingToken);
+    await s.GetRequiredService<DispatchService>().PurgeAvailabilityAsync(stoppingToken);
    }
    catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested){break;}
    catch(Exception ex){logger.LogWarning("MVP maintenance failed ({Type})",ex.GetType().Name);}

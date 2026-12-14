@@ -43,6 +43,28 @@ void main() {
     expect(api.serverNow.isBefore(DateTime.utc(2001, 1, 1, 12, 0, 3)), isTrue);
     expect(api.serverNow.isAfter(DateTime.utc(2001, 1, 1, 12)), isTrue);
   });
+  for (final entry in {'90': 90, 'invalid': 60}.entries) {
+    test('OTP throttling exposes retry-after ${entry.key} without replay',
+        () async {
+      var requests = 0;
+      final api = DeliveryApi(
+          baseUrl: 'https://example.test',
+          client: MockClient((r) async {
+            requests++;
+            return http.Response(
+                '{"title":"Espera","code":"otp_cooldown"}', 429,
+                headers: {'retry-after': entry.key});
+          }));
+      addTearDown(api.dispose);
+      await expectLater(
+          api.call('/identity/login',
+              method: 'POST', body: {'email': 'qa@example.test'}, retry: false),
+          throwsA(isA<DeliveryApiException>()
+              .having((e) => e.retryAfterSeconds, 'retry wait', entry.value)
+              .having((e) => e.code, 'code', 'otp_cooldown')));
+      expect(requests, 1);
+    });
+  }
   test(
       'pending checkout survives client recreation only for the authenticated owner and never stores a card token',
       () async {

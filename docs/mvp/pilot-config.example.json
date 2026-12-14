@@ -1,0 +1,21 @@
+{
+  "Environment": "Production",
+  "PublicOrigin": "",
+  "AllowedHosts": "",
+  "Forwarding": { "Enabled": false, "TrustedProxies": [] },
+  "ConnectionStrings": { "Postgres": "", "Redis": "" },
+  "Identity": {
+    "JwtKey": "",
+    "OtpKey": "",
+    "SmtpHost": "",
+    "SmtpTls": true,
+    "Sender": "",
+    "TermsVersion": "",
+    "PrivacyVersion": ""
+  },
+  "DataProtection": { "KeyPath": "" },
+  "Documents": { "Root": "" },
+  "Payments": { "Provider": "manual" },
+  "Messaging": { "RunWorker": true },
+  "BootstrapAdminEmail": ""
+}

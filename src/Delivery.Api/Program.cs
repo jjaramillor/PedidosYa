@@ -19,6 +19,9 @@ using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
+if(string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_FORWARDEDHEADERS_ENABLED"),"true",StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("Use Forwarding:Enabled and explicit Forwarding:TrustedProxies instead of automatic forwarded headers.");
+var forwardedHeaders = Delivery.Api.ProxyTrust.Configure(builder.Configuration);
 builder.Services.AddOpenApi();
 builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
 builder.Logging.AddJsonConsole(o => o.IncludeScopes = true);
@@ -123,6 +126,7 @@ builder.Logging.AddOpenTelemetry(o =>
     if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"])) o.AddOtlpExporter();
 });
 var app = builder.Build();
+if(forwardedHeaders is not null)app.UseForwardedHeaders(forwardedHeaders);
 _ = app.Services.GetRequiredService<IOptions<IdentityOptions>>().Value;
 await SchemaMigrator.ApplyAsync(app.Services.GetRequiredService<NpgsqlDataSource>());
 await MvpComposition.ApplyMigrationsAsync(app.Services,CancellationToken.None);
