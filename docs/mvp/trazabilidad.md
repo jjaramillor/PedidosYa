@@ -27,14 +27,14 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | COM-007 | Gestión operativa del pedido | Orders, Deliveries | `orders?branchId={id}; orders/{id}/actions; deliveries/{id}` | Web comercio |
 | COM-010 | Reportes y liquidaciones | Ledger | `statements/merchant/{id}; settlements/{id}; admin/settlements/merchant/{id}` | Web comercio y finanzas; detalle paginado de movimientos del cierre y referencia de pago registrada |
 | REP-001 | Alta y documentos | Dispatch | `documents; couriers/apply; admin/couriers/{id}/decision` | Móvil y web administración |
-| REP-002 | Disponibilidad y zona | Dispatch, Configuration | `couriers/availability; coverage` | Móvil; posición reciente para ofertas |
+| REP-002 | Disponibilidad y zona | Dispatch, Configuration | `couriers/availability; couriers/pause; couriers/profile; coverage` | Móvil; pausa sin GPS, consulta de jornada y actualización de zona/posición ([evidencia](jornada-repartidor.md)) |
 | REP-003 | Oferta y aceptación | Dispatch | `couriers/offers; couriers/offers/{id}/decision` | Móvil |
 | REP-004 | Asignación automática básica | Dispatch | `Eventos orders.state-changed; trabajador MvpMaintenance` | Vehículo/unidades por sucursal, reserva de oferta y ranking por retiro estimado, espera y distancia |
 | REP-005 | Navegación y llegada | Deliveries | `deliveries/{id}/actions: arrived` | Móvil y navegación externa |
 | REP-006 | PIN de retiro | Deliveries | `deliveries/{id}/actions: picked_up` | Móvil; comercio obtiene PIN por API/web |
 | REP-007 | GPS y seguimiento | Deliveries | `deliveries/{id}/location` | Móvil, solo entrega activa; web seguimiento |
 | REP-008 | Prueba de entrega | Deliveries | `documents; deliveries/{id}/actions: delivered` | Móvil PIN o fotografía y confirmación de efectivo |
-| REP-010 | Ganancias e incentivos | Ledger | `statements/courier/{id}; settlements/{id}; admin/orders/{id}/incentives` | Móvil ganancias y detalle de liquidación; web incentivo manual |
+| REP-010 | Ganancias e incentivos | Ledger | `statements/courier/{id}; settlements/{id}; admin/orders/{id}/incentives` | Móvil ganancias, filtros de movimientos y detalle de liquidación; web incentivo manual |
 | PAG-001 | Pago con tarjeta | Payments | `orders; orders/{id}/payment; payments/webhooks/mercadopago` | Web CardForm; adapter Mercado Pago; sandbox Development |
 | PAG-002 | Pago en efectivo configurable | Configuration, Payments, Ledger | `admin/parameters/cash.enabled; admin/zones; admin/couriers/{id}/cash-collections` | Web/móvil; confirmación del repartidor y rendición manual |
 | PAG-003 | Tokenización segura | Payments | `payments/settings; orders` | Campos alojados por proveedor; sin PAN/CVV en backend |

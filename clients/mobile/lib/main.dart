@@ -14,6 +14,9 @@ import 'notifications.dart';
 import 'account.dart';
 import 'order_history.dart';
 import 'settlement_details.dart';
+import 'courier_work.dart';
+import 'courier_history.dart';
+import 'earnings_movements.dart';
 
 void main() => runApp(const DeliveryApp());
 
@@ -243,6 +246,7 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
     try {
       await api.restore();
       authenticated = true;
+      await loadProfile();
       await reload();
     } on DeliveryApiException catch (error) {
       if (error.statusCode != 401) rethrow;
@@ -360,19 +364,25 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
     authenticated = true;
     challenge = null;
     code.clear();
+    await loadProfile();
     await reload();
   }
 
   Future<void> availability() async {
+    if (available) {
+      await api.call('/couriers/pause', method: 'POST', body: {}, retry: false);
+      available = false;
+      return;
+    }
     final point = await position();
     final location = {'latitude': point.latitude, 'longitude': point.longitude};
     final zone = await api.call('/coverage', method: 'POST', body: location);
     await api.call('/couriers/availability', method: 'PUT', body: {
-      'available': !available,
+      'available': true,
       'zoneId': zone['zoneId'],
       'location': location
     });
-    available = !available;
+    available = true;
   }
 
   Future<void> open(String id) async {
@@ -791,6 +801,16 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                       OutlinedButton(
                           onPressed: busy ? null : () => run(report),
                           child: const Text('Ver ganancias y liquidaciones')),
+                      OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          EarningsMovements(api: api))),
+                          child:
+                              const Text('Filtrar movimientos de ganancias')),
                       if (earnings != null) ...[
                         Text(
                             'Saldo pendiente: S/ ${(earnings['pending'] / 100).toStringAsFixed(2)}'),
@@ -841,6 +861,34 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                           onPressed: busy ? null : () => run(reload),
                           child: const Text('Actualizar ofertas y entregas')),
                       const SizedBox(height: 20),
+                      OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  await Navigator.push(
+                                      context,
+                                      MaterialPageRoute<void>(
+                                          builder: (_) => CourierWork(
+                                              api: api,
+                                              locate: () async {
+                                                final point = await position();
+                                                return {
+                                                  'latitude': point.latitude,
+                                                  'longitude': point.longitude
+                                                };
+                                              })));
+                                  if (mounted) await run(loadProfile);
+                                },
+                          child: const Text('Zona y disponibilidad')),
+                      OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          CourierHistory(api: api))),
+                          child: const Text('Entregas finalizadas')),
                       const SectionTitle('Ofertas'),
                       if (offers.isEmpty)
                         const Text(

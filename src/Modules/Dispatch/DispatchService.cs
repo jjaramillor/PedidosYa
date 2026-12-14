@@ -6,7 +6,8 @@ namespace Delivery.Modules.Dispatch;
 public sealed record CourierApplication(string Vehicle,string[] DocumentIds);
 public sealed record CourierAvailability(bool Available,Guid ZoneId,Coordinate Location);
 public sealed record CourierDecision(string Status,string Reason);
-public sealed record CourierProfile(Guid Id,string Vehicle,string Status,bool Available,string[] DocumentIds,string? DecisionReason);
+public sealed record CourierProfile(Guid Id,string Vehicle,string Status,bool Available,string[] DocumentIds,string? DecisionReason)
+{public Guid? ZoneId {get;init;} public Coordinate? Location {get;init;} public DateTimeOffset? LocatedAt {get;init;}}
 public sealed record OfferPreview(string RestaurantName,double? PickupKilometers,double DeliveryKilometers,long EstimatedEarnings,string Currency,string PaymentMethod,long CashToCollect);
 public sealed record OfferInfo(Guid Id,Guid OrderId,Guid CourierId,string State,DateTimeOffset ExpiresAt)
 {
@@ -63,9 +64,18 @@ public sealed class DispatchService(NpgsqlDataSource source,IOrderDirectory orde
  }
  public async Task<CourierProfile?> ProfileAsync(Guid courier,CancellationToken ct)
  {
-  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT id,vehicle,status,available,documents,decision_reason FROM dispatch.couriers WHERE id=@id",("id",courier));
+  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT id,vehicle,status,available,documents,decision_reason,zone_id,latitude,longitude,located_at FROM dispatch.couriers WHERE id=@id",("id",courier));
   await using var reader=await query.ExecuteReaderAsync(ct);
-  return await reader.ReadAsync(ct)?new(reader.GetGuid(0),reader.GetString(1),reader.GetString(2),reader.GetBoolean(3),Decode<string[]>(reader.GetString(4)),reader.IsDBNull(5)?null:reader.GetString(5)):null;
+  return await reader.ReadAsync(ct)?new(reader.GetGuid(0),reader.GetString(1),reader.GetString(2),reader.GetBoolean(3),Decode<string[]>(reader.GetString(4)),reader.IsDBNull(5)?null:reader.GetString(5))
+   {ZoneId=reader.IsDBNull(6)?null:reader.GetGuid(6),Location=reader.IsDBNull(7)||reader.IsDBNull(8)?null:new(reader.GetDouble(7),reader.GetDouble(8)),LocatedAt=reader.IsDBNull(9)?null:new(reader.GetDateTime(9))}:null;
+ }
+ public async Task PauseAsync(Caller caller,CancellationToken ct)
+ {
+  await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);
+  await GateAsync(db,tx,"dispatch.assignment",ct);
+  await using var update=Command(db,tx,"UPDATE dispatch.couriers SET available=false WHERE id=@id AND available",("id",caller.Id));
+  if(await update.ExecuteNonQueryAsync(ct)>0)await AuditAsync(db,tx,caller,"dispatch",caller.Id,"courier.paused","courier request",ct);
+  await tx.CommitAsync(ct);
  }
  public async Task DecideAsync(Caller caller,Guid courier,CourierDecision request,CancellationToken ct)
  {

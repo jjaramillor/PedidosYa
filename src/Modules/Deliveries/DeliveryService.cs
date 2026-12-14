@@ -8,10 +8,16 @@ using static Delivery.BuildingBlocks.ModuleSql;
 namespace Delivery.Modules.Deliveries;
 public sealed record DeliveryAction(Guid OperationId,string State,string? Pin,Guid? EvidenceId,string Reason,bool CashCollected=false);
 public sealed record DeliveryInfo(Guid OrderId,Guid CourierId,string State,string? PickupPin,string? DeliveryPin,Guid? EvidenceId,Coordinate? LastLocation,int? EtaMinutes);
+public sealed record DeliveryHistoryItem(Guid OrderId,string State,DateTimeOffset UpdatedAt);
+public sealed record DeliveryHistoryPage(DeliveryHistoryItem[] Items,DateTimeOffset? NextAt,Guid? NextId);
 public sealed class DeliveryService(NpgsqlDataSource source,IOrderDirectory orders,IMerchantDirectory merchants,IDispatchDirectory dispatch,IDocumentDirectory documents,IDataProtectionProvider protection):IDeliveryDirectory,IModuleMigration
 {
  private readonly IDataProtector pins=protection.CreateProtector("Delivery.Deliveries.Pins.v1");
- public Task ApplyAsync(CancellationToken ct)=>MigrateAsync(source,typeof(DeliveryService).Assembly,"deliveries-001","Delivery.Modules.Deliveries.Infrastructure.001.sql",ct);
+ public async Task ApplyAsync(CancellationToken ct)
+ {
+  await MigrateAsync(source,typeof(DeliveryService).Assembly,"deliveries-001","Delivery.Modules.Deliveries.Infrastructure.001.sql",ct);
+  await MigrateAsync(source,typeof(DeliveryService).Assembly,"deliveries-002","Delivery.Modules.Deliveries.Infrastructure.002.sql",ct);
+ }
  public async Task CreateAsync(Guid order,Guid courier,Guid operation,CancellationToken ct)
  {
   await using var session=await SessionGateAsync(source,"fulfillment:"+order,ct);
@@ -119,8 +125,19 @@ public sealed class DeliveryService(NpgsqlDataSource source,IOrderDirectory orde
  }
  public async Task<Guid[]> ActiveOrdersAsync(Guid courier,CancellationToken ct)
  {
-  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT order_id FROM deliveries.deliveries WHERE courier_id=@user AND state NOT IN('cancelled','returned') ORDER BY updated_at DESC LIMIT 100",("user",courier));
+  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"SELECT order_id FROM deliveries.deliveries WHERE courier_id=@user AND state NOT IN('delivered','cancelled','returned') ORDER BY updated_at DESC LIMIT 100",("user",courier));
   await using var reader=await query.ExecuteReaderAsync(ct);var result=new List<Guid>();while(await reader.ReadAsync(ct))result.Add(reader.GetGuid(0));return result.ToArray();
+ }
+ public async Task<DeliveryHistoryPage> HistoryAsync(Guid courier,int limit,DateTimeOffset? beforeAt,Guid? beforeId,CancellationToken ct)
+ {
+  Guard.Require(limit is >=1 and <=100&&(beforeAt is null)==(beforeId is null),"invalid_history_page","Paginación inválida.");
+  await using var db=await source.OpenConnectionAsync(ct);await using var query=Command(db,null,"""
+   SELECT order_id,state,updated_at FROM deliveries.deliveries WHERE courier_id=@user AND state IN('delivered','returned','cancelled')
+   AND (@at::timestamptz IS NULL OR (updated_at,order_id)<(@at::timestamptz,@id::uuid)) ORDER BY updated_at DESC,order_id DESC LIMIT @limit
+   """,("user",courier),("at",beforeAt?.UtcDateTime),("id",beforeId),("limit",limit+1));
+  await using var reader=await query.ExecuteReaderAsync(ct);var rows=new List<DeliveryHistoryItem>();
+  while(await reader.ReadAsync(ct))rows.Add(new(reader.GetGuid(0),reader.GetString(1),new(reader.GetDateTime(2))));
+  var more=rows.Count>limit;var items=rows.Take(limit).ToArray();return new(items,more?items[^1].UpdatedAt:null,more?items[^1].OrderId:null);
  }
  public async Task PurgeLocationsAsync(CancellationToken ct)
  {await using var db=await source.OpenConnectionAsync(ct);await ExecuteAsync(db,null,"DELETE FROM deliveries.locations WHERE recorded_at<now()-interval '24 hours'",ct);}

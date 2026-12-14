@@ -123,6 +123,16 @@ Las acciones sensibles se envían una sola vez. Una respuesta incierta cierra la
 
 Entrada: Pedidos → seleccionar pedido → Detalle, pago y valoración. [Implementación y límites](docs/mvp/poscompra-movil.md). Pendientes: revisión visual Android y aceptación integral CLI-005/006/010 y PAG-004.
 
+## Cinco funciones de jornada del repartidor: 13 de diciembre de 2026
+
+- [x] MOB-21 Pausar recepción de nuevas asignaciones sin GPS ni consulta de cobertura. POST propio e idempotente, auditado una vez por cambio; conserva ofertas previas y entregas aceptadas. Disponible también desde el botón principal tras recuperar una jornada activa.
+- [x] MOB-22 Consultar disponibilidad, zona y última posición persistidas; actualizar ubicación/zona comprobando cobertura antes de activar. Recupera disponibilidad al restaurar sesión o ingresar con OTP. Advierte si la posición tiene más de dos minutos; no equivale a seguimiento continuo en segundo plano.
+- [x] MOB-23 Consultar entregas finalizadas propias (entregadas, devueltas y canceladas), paginadas por fecha/ID, con recuperación de error sin perder páginas. Índice de consulta; las entregadas ya no aparecen entre las activas.
+- [x] MOB-24 Abrir registro de entrega de solo lectura con comercio, productos/adicionales, método, total original y acceso al historial de estados; sin acciones operativas ni PIN. El servidor conserva sus controles de acceso.
+- [x] MOB-25 Filtrar movimientos de ganancias por tipo y últimos 7/30 días, con cantidad y neto firmado de la selección. Se explicita el límite de los últimos 200 movimientos y que el neto filtrado no es el saldo disponible.
+
+Accesos desde Entregas: Zona y disponibilidad / Entregas finalizadas; desde Ganancias: Filtrar movimientos de ganancias. [Evidencia y límites](docs/mvp/jornada-repartidor.md). Revisión visual y aceptación integral REP-002/010 pendientes.
+
 ## F2 Finanzas y compensaciones
 
 - [x] F2-01 Probar devolución parcial y total tras captura sandbox, reintentos concurrentes, auditoría única, conflicto de clave y reversión contable sin duplicados. [Evidencia](docs/mvp/validacion-local.md#reembolsos-tras-captura).

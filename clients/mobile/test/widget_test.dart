@@ -23,6 +23,28 @@ void main() {
     expect(find.text('Ofertas'), findsNothing);
     expect(find.text('Disponible para pedidos'), findsNothing);
   });
+  testWidgets(
+      'main pause action works after GPS fails on a restored active shift',
+      (tester) async {
+    final api = PausingCourierApi();
+    var positions = 0;
+    await tester.pumpWidget(MaterialApp(
+        home: CourierHome(
+            api: api,
+            positionProvider: () async {
+              positions++;
+              throw Exception('GPS apagado');
+            })));
+    await tester.pumpAndSettle();
+    expect(positions, 1);
+    await tester.ensureVisible(find.text('Dejar de recibir ofertas'));
+    await tester.tap(find.text('Dejar de recibir ofertas'));
+    await tester.pumpAndSettle();
+    expect(positions, 1);
+    expect(api.pauses, 1);
+    expect(find.text('Disponible para pedidos'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('session invalidation removes private routes and returns to OTP',
       (tester) async {
     final api = CourierApi();
@@ -131,6 +153,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: CourierHome(api: ExpiringOfferApi(), now: () => now)));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Aceptar'), 200);
     expect(find.text('Aceptar'), findsOneWidget);
     now = now.add(const Duration(seconds: 3));
     await tester.pump(const Duration(seconds: 3));
@@ -569,6 +592,24 @@ class RevokedCourierApi extends CourierApi {
   Future<dynamic> call(String path,
       {String method = 'GET', Object? body, bool retry = true}) async {
     if (revoked) throw DeliveryApiException(401, 'Ingresa de nuevo con OTP.');
+    return super.call(path, method: method, body: body, retry: retry);
+  }
+}
+
+class PausingCourierApi extends CourierApi {
+  int pauses = 0;
+  @override
+  Future<dynamic> call(String path,
+      {String method = 'GET', Object? body, bool retry = true}) async {
+    if (path == '/couriers/profile') {
+      return {
+        'profile': {'status': 'approved', 'available': true}
+      };
+    }
+    if (path == '/couriers/pause') {
+      pauses++;
+      return null;
+    }
     return super.call(path, method: method, body: body, retry: retry);
   }
 }
