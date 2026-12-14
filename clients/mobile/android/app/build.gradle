@@ -23,6 +23,19 @@ if (flutterVersionName == null) {
     flutterVersionName = "1.0"
 }
 
+def releaseSigning = ['STORE_FILE', 'STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD'].collectEntries {
+    [(it): System.getenv("DELIVERY_ANDROID_${it}")]
+}
+
+// Never fall back to the development certificate for a release artifact.
+gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') }) {
+        if (releaseSigning.values().any { !it?.trim() } || !file(releaseSigning.STORE_FILE).isFile()) {
+            throw new GradleException('Release requires DELIVERY_ANDROID_STORE_FILE, STORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD (all prefixed DELIVERY_ANDROID_).')
+        }
+    }
+}
+
 android {
     namespace = "com.example.delivery_mobile"
     compileSdk = 36
@@ -48,11 +61,18 @@ android {
         versionName = flutterVersionName
     }
 
+    signingConfigs {
+        release {
+            storeFile = releaseSigning.STORE_FILE ? file(releaseSigning.STORE_FILE) : null
+            storePassword = releaseSigning.STORE_PASSWORD
+            keyAlias = releaseSigning.KEY_ALIAS
+            keyPassword = releaseSigning.KEY_PASSWORD
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.debug
+            signingConfig = signingConfigs.release
         }
     }
 }
