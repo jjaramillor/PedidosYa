@@ -15,7 +15,7 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | CLI-003 | Búsqueda y filtros | Merchants | `catalog/search` | Web y móvil; filtros extendidos en web |
 | CLI-005 | Catálogo y detalle de producto | Merchants | `catalog/branches/{id}` | Web y móvil; detalle Flutter con foto HTTPS, descripción, alérgenos y configurador por grupos (13/12/2026) |
 | CLI-006 | Carrito y totales | Pricing | `cart; quotes` | Web y móvil; Flutter recupera carrito, agrupa opciones iguales, modifica cantidades y exige recuperar estado ante guardado incierto |
-| CLI-007 | Checkout y confirmación | Orders, Payments | `orders; orders/{id}/payment` | Web y móvil; tarjeta real en checkout web |
+| CLI-007 | Checkout y confirmación | Orders, Payments | `orders; orders/{id}/payment; orders/{id}/manual-payment` | Web/móvil con recuperación de intención y carrito; Yape/Plin manual configurable ([evidencia](billeteras-manuales.md)); tarjeta tokenizada web diferida de salida inicial |
 | CLI-008 | Seguimiento en tiempo real | Orders, Deliveries | `orders/{id}; deliveries/{id}; /hubs/orders` | Web SignalR y mapa; móvil actualiza cada 10 s |
 | CLI-010 | Calificaciones | Customers | `orders/{id}/rating` (GET/POST) | Web y móvil; estrellas, consulta privada persistida y recuperación tras envío incierto ([poscompra](poscompra-movil.md)) |
 | COM-001 | Afiliación y validación | Merchants | `documents; merchants; merchants/{id}/decision` | Web comercio y administración |
@@ -38,7 +38,7 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | PAG-001 | Pago con tarjeta | Payments | `orders; orders/{id}/payment; payments/webhooks/mercadopago` | Web CardForm; adapter Mercado Pago; sandbox Development |
 | PAG-002 | Pago en efectivo configurable | Configuration, Payments, Ledger | `admin/parameters/cash.enabled; admin/zones; admin/couriers/{id}/cash-collections` | Web/móvil; confirmación del repartidor y rendición manual |
 | PAG-003 | Tokenización segura | Payments | `payments/settings; orders` | Campos alojados por proveedor; sin PAN/CVV en backend |
-| PAG-004 | Reembolso parcial o total | Payments, Ledger | `admin/orders/{id}/refunds` | Web finanzas/soporte con permiso payments.refund |
+| PAG-004 | Reembolso parcial o total | Payments, Ledger | `admin/orders/{id}/refunds; admin/orders/{id}/manual-refunds` | Web finanzas/soporte; billeteras requieren Finanzas y registro de devolución externa realizada con referencia, no transferencia automática |
 | PAG-005 | Conciliación de pasarela | Payments | `admin/payments/reconcile` | Web finanzas; sandbox identificado como simulado |
 | PAG-006 | Comisiones y liquidaciones | Pricing, Ledger | `statements/{kind}/{id}; settlements/{id}; admin/settlements/{kind}/{id}; admin/settlements/{id}/paid` | Web/móvil: detalle del cierre, suma de movimientos y registro de pago manual; sin verificación bancaria |
 | PRO-001 | Cupones básicos | Pricing | `admin/coupons; admin/coupons/{id}/activation; admin/coupons/branches; quotes` | Web gestión, alcance y cupos; aplicación web/móvil ([evidencia](gestion-cupones.md)) |

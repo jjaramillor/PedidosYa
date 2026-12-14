@@ -113,6 +113,7 @@ public sealed class IntegrationFixture : IAsyncLifetime
               support.cases,support.notes,support.evidence,notifications.messages,configuration.zones,platform.documents,platform.audit CASCADE;
             UPDATE configuration.parameters SET value='true'::jsonb WHERE name='orders.enabled';
             UPDATE configuration.parameters SET value='false'::jsonb WHERE name='cash.enabled';
+            UPDATE payments.wallet_settings SET enabled=false,holder='',account='',qr_url='',minutes=15;
             """);
         await commerce.ExecuteNonQueryAsync();
     }

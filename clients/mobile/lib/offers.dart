@@ -48,7 +48,7 @@ class OfferDetails extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w700)),
       Text(preview['paymentMethod'] == 'cash'
           ? 'Efectivo por cobrar: ${money(preview['cashToCollect'])}'
-          : 'Pago con tarjeta · no cobres efectivo'),
+          : 'Pago digital verificado · no cobres efectivo'),
       const SizedBox(height: 8),
       Text(time),
     ]);

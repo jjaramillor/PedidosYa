@@ -1,0 +1,11 @@
+ALTER TABLE payments.payments DROP CONSTRAINT payments_method_check;
+ALTER TABLE payments.payments ADD CONSTRAINT payments_method_check CHECK(method IN('card','cash','yape','plin'));
+ALTER TABLE payments.payments ADD COLUMN manual_details jsonb;
+ALTER TABLE payments.payments ADD COLUMN expires_at timestamptz;
+CREATE TABLE payments.wallet_settings(method text PRIMARY KEY CHECK(method IN('yape','plin')),enabled boolean NOT NULL DEFAULT false,holder text NOT NULL DEFAULT '',account text NOT NULL DEFAULT '',qr_url text NOT NULL DEFAULT '',minutes integer NOT NULL DEFAULT 15);
+INSERT INTO payments.wallet_settings(method) VALUES('yape'),('plin');
+CREATE TABLE payments.manual_receipts(payment_id uuid PRIMARY KEY REFERENCES payments.payments(id),account text NOT NULL,reference text NOT NULL,amount bigint NOT NULL,actor_id uuid NOT NULL,reason text NOT NULL,received_at timestamptz NOT NULL DEFAULT now(),UNIQUE(account,reference));
+CREATE TABLE payments.manual_claims(payment_id uuid PRIMARY KEY REFERENCES payments.payments(id),reference text NOT NULL,reported_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE payments.refunds ADD COLUMN external_reference text;
+CREATE UNIQUE INDEX ix_manual_refund_reference ON payments.refunds(external_reference) WHERE external_reference IS NOT NULL;
+CREATE INDEX ix_manual_payment_expiry ON payments.payments(expires_at) WHERE state='awaiting_verification';

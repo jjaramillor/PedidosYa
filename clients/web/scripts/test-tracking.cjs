@@ -16,6 +16,8 @@ execFileSync(process.execPath, [
   path.join(web, 'src/app/merchant-catalog.ts'),
   path.join(web, 'src/app/coupon-controls.ts'),
   path.join(web, 'src/app/support-controls.ts'),
+  path.join(web, 'src/app/checkout-recovery.ts'),
+  path.join(web, 'src/app/manual-payment-controls.ts'),
   '--target',
   'ES2022',
   '--module',
@@ -27,6 +29,51 @@ execFileSync(process.execPath, [
 ]);
 const { TrackingSession, TrackingRefresh } = require(path.join(output, 'tracking-session.js'));
 const { acceptanceSeconds, kitchenQueue } = require(path.join(output, 'kitchen-queue.js'));
+const { saveCheckout, readCheckout, clearCheckout } = require(
+  path.join(output, 'checkout-recovery.js'),
+);
+const { canTransfer, manualState } = require(path.join(output, 'manual-payment-controls.js'));
+test('checkout recovery isolates users and retains only idempotent intent, never card tokens', () => {
+  const entries = new Map();
+  const storage = {
+    getItem: (key) => entries.get(key) || null,
+    setItem: (key, value) => entries.set(key, value),
+    removeItem: (key) => entries.delete(key),
+  };
+  saveCheckout(storage, 'alice', {
+    operationId: 'order-1',
+    quoteId: 'quote-1',
+    method: 'yape',
+    cardToken: 'sensitive',
+  });
+  assert.deepEqual(readCheckout(storage, 'alice'), {
+    operationId: 'order-1',
+    quoteId: 'quote-1',
+    method: 'yape',
+  });
+  assert.equal(readCheckout(storage, 'bob'), null);
+  assert.ok(!entries.get('delivery.checkout.alice').includes('sensitive'));
+  clearCheckout(storage, 'bob');
+  assert.ok(readCheckout(storage, 'alice'));
+  clearCheckout(storage, 'alice');
+  assert.equal(readCheckout(storage, 'alice'), null);
+  assert.throws(() =>
+    saveCheckout(storage, 'alice', { operationId: 'o', quoteId: 'q', method: 'card' }),
+  );
+});
+test('manual transfer instructions close at deadline and after cancellation or receipt', () => {
+  const now = Date.parse('2026-12-14T12:00:00Z');
+  const data = {
+    orderState: 'payment_pending',
+    payment: { state: 'awaiting_verification' },
+    expiresAt: '2026-12-14T12:00:01Z',
+  };
+  assert.equal(canTransfer(data, now), true);
+  assert.equal(canTransfer(data, now + 1000), false);
+  assert.equal(canTransfer({ ...data, orderState: 'cancelled' }, now), false);
+  assert.equal(canTransfer({ ...data, payment: { state: 'captured' } }, now), false);
+  assert.equal(manualState('refund_pending'), 'Devolución pendiente');
+});
 const { supportQueue, SupportReplyIntent } = require(path.join(output, 'support-controls.js'));
 test('support queue prioritizes oldest active SLA and combines owner state and text filters', () => {
   const now = Date.parse('2026-12-13T12:00:00Z');

@@ -4,13 +4,14 @@ import { FormsModule } from '@angular/forms';
 import { Api } from './api';
 import { SettlementViewer } from './settlement-viewer';
 import { RefundIntent } from './refund-intent';
+import { WalletAdmin } from './wallet-admin';
 import { couponPayload, couponStatus, localCouponDate } from './coupon-controls';
 import { caseLabels, supportQueue, SupportReplyIntent } from './support-controls';
 import { visibleAdminSections, canDeleteCustomRole, AdminRole } from './admin-sections';
 
 @Component({
   selector: 'admin-workspace',
-  imports: [CommonModule, FormsModule, SettlementViewer],
+  imports: [CommonModule, FormsModule, SettlementViewer, WalletAdmin],
   templateUrl: './admin.html',
   styleUrl: './app.css',
 })

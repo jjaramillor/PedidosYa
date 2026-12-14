@@ -6,14 +6,15 @@ using static Delivery.BuildingBlocks.ModuleSql;
 namespace Delivery.Modules.Payments;
 public sealed record RefundInput(Guid OperationId,long Amount,string Reason);
 public sealed record PaymentInfo(Guid Id,Guid OrderId,long Amount,string Currency,string Method,string State,long Captured,long Refunded);
-public sealed class PaymentService(NpgsqlDataSource source,IPaymentGateway gateway,IIdentityDirectory identities,ICoverageDirectory coverage,IOptions<PaymentOptions> options):IPaymentDirectory,IModuleMigration
+public sealed partial class PaymentService(NpgsqlDataSource source,IPaymentGateway gateway,IIdentityDirectory identities,ICoverageDirectory coverage,IOptions<PaymentOptions> options):IPaymentDirectory,IModuleMigration
 {
  public async Task ApplyAsync(CancellationToken ct)
  {
   await MigrateAsync(source,typeof(PaymentService).Assembly,"payments-001","Delivery.Modules.Payments.Infrastructure.001.sql",ct);
   await MigrateAsync(source,typeof(PaymentService).Assembly,"payments-002","Delivery.Modules.Payments.Infrastructure.002.sql",ct);
+  await MigrateAsync(source,typeof(PaymentService).Assembly,"payments-003","Delivery.Modules.Payments.Infrastructure.003.sql",ct);
  }
- public object Settings()=>new{Provider=options.Value.Provider,PublicKey=options.Value.PublicKey,TokenizationRequired=true};
+ public async Task<object> SettingsAsync(CancellationToken ct)=>new{Provider=options.Value.Provider,PublicKey=options.Value.PublicKey,TokenizationRequired=options.Value.Provider!="manual",Wallets=(await WalletSettingsAsync(ct)).Where(row=>row.Enabled).ToArray()};
  public async Task WebhookAsync(string providerId,string requestId,string signature,CancellationToken ct)
  {
   Guard.Require(options.Value.Provider=="mercadopago"&&WebhookSignature.Valid(options.Value.WebhookSecret,providerId,requestId,signature,DateTimeOffset.UtcNow),"invalid_webhook_signature","Notificación de pago no autenticada.",401);
@@ -36,7 +37,9 @@ public sealed class PaymentService(NpgsqlDataSource source,IPaymentGateway gatew
  }
  public async Task<PaymentResult> CreateAsync(Guid order,Guid customer,long amount,string currency,string method,string? encodedToken,CancellationToken ct)
  {
-  Guard.Require(amount>=0&&currency=="PEN"&&method is "card" or "cash","invalid_payment","Pago inválido.");
+  Guard.Require(amount>=0&&currency=="PEN"&&method is "card" or "cash" or "yape" or "plin","invalid_payment","Pago inválido.");
+  if(method=="card")Guard.Require(await MethodEnabledAsync(method,ct),"card_disabled","La tarjeta está deshabilitada.",422);
+  if(IsManual(method))return await CreateManualAsync(order,customer,amount,currency,method,ct);
   if(method=="cash")Guard.Require(await coverage.FlagAsync("cash.enabled",ct),"cash_disabled","El efectivo está deshabilitado.",422);
   await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);await GateAsync(db,tx,"payment:"+order,ct);
   await using(var existing=Command(db,tx,"SELECT id,state,client_secret FROM payments.payments WHERE order_id=@order",("order",order)))
@@ -75,6 +78,11 @@ public sealed class PaymentService(NpgsqlDataSource source,IPaymentGateway gatew
   }
   if(capture&&captured==amount&&state=="captured")return;
   if(!capture&&state is "cancelled" or "refunded" or "rejected")return;
+  if(IsManual(method)&&!capture&&captured>0)
+  {
+   await ExecuteAsync(db,tx,"UPDATE payments.payments SET state='refund_pending',updated_at=now() WHERE id=@id AND state<>'refunded'",ct,("id",id));
+   await tx.CommitAsync(ct);return;
+  }
   if(capture)
   {
    Guard.Require(state=="authorized","payment_not_authorized","El pago no está autorizado.",409);
@@ -105,6 +113,7 @@ public sealed class PaymentService(NpgsqlDataSource source,IPaymentGateway gatew
   Guard.Require(caller.Can("finance.manage")||caller.Can("payments.refund"),"refund_access_denied","No puedes autorizar reembolsos.",403);Guard.Require(request.OperationId!=Guid.Empty&&request.Amount>0,"invalid_refund","Reembolso inválido.");var reason=Guard.Text(request.Reason,"reason",500);
   await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);await GateAsync(db,tx,"payment:"+order,ct);
   var info=await InfoAsync(order,ct);
+  Guard.Require(!IsManual(info.Method),"manual_refund_required","Registra una devolución real de billetera con su referencia mediante devolución manual.",409);
   await using(var previous=Command(db,tx,"SELECT payment_id,amount FROM payments.refunds WHERE id=@id",("id",request.OperationId)))
   {
    await using var reader=await previous.ExecuteReaderAsync(ct);if(await reader.ReadAsync(ct)){Guard.Require(reader.GetGuid(0)==info.Id&&reader.GetInt64(1)==request.Amount,"refund_key_conflict","La clave fue utilizada con otra operación.",409);return;}

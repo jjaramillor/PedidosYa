@@ -11,6 +11,7 @@ import 'support_inbox.dart';
 import 'order_history.dart';
 import 'product_details.dart';
 import 'order_aftercare.dart';
+import 'wallet_payment.dart';
 
 class CustomerArea extends StatefulWidget {
   const CustomerArea({super.key, required this.api});
@@ -50,6 +51,7 @@ class _CustomerAreaState extends State<CustomerArea>
   int minimumRating = 0;
   String? coverageName;
   String? checkoutId;
+  Map<String, dynamic>? pendingCheckout;
   String? cancellationOrder, cancellationOperation, cancellationReason;
   String money(dynamic value) => 'S/ ${(value / 100).toStringAsFixed(2)}';
   @override
@@ -105,7 +107,14 @@ class _CustomerAreaState extends State<CustomerArea>
       addressId = addresses.isEmpty ? null : addresses.first['id'];
     }
     settings = await widget.api.call('/payments/settings');
+    final enabledMethods = {
+      'cash',
+      if (settings?['provider'] == 'sandbox') 'card',
+      for (final wallet in settings?['wallets'] ?? []) wallet['method']
+    };
+    if (!enabledMethods.contains(method)) method = 'cash';
     orders = await widget.api.call('/orders');
+    pendingCheckout = await widget.api.pendingCheckout();
     if (!cartLoaded) await restoreCart();
     await browse();
   }
@@ -370,26 +379,102 @@ class _CustomerAreaState extends State<CustomerArea>
   }
 
   Future<void> checkout() async {
+    if (pendingCheckout != null ||
+        orders.any((item) => item['state'] == 'payment_pending')) {
+      throw Exception(
+          'Recupera la compra pendiente desde Pedidos antes de crear otra.');
+    }
     if (quote == null) throw Exception('Calcula el total.');
     checkoutId ??= const Uuid().v4();
-    final placed = await widget.api.call('/orders', method: 'POST', body: {
+    final body = {
       'operationId': checkoutId,
       'quoteId': quote['id'],
       'method': method,
       'cardToken': method == 'card'
           ? '${'{'}"token":"sandbox-approved","paymentMethodId":"visa","issuerId":null}'
           : null
-    });
-    await widget.api.call('/cart',
-        method: 'PUT', body: {'branchId': placed['branchId'], 'lines': []});
-    cart.clear();
+    };
+    if (method != 'card') {
+      pendingCheckout = {
+        'operationId': checkoutId,
+        'quoteId': quote['id'],
+        'method': method
+      };
+      await widget.api.saveCheckout(pendingCheckout!);
+    }
+    dynamic placed;
+    try {
+      placed = await widget.api
+          .call('/orders', method: 'POST', body: body, retry: false);
+    } on DeliveryApiException catch (e) {
+      if ([
+        'quote_expired',
+        'quote_used',
+        'checkout_pending',
+        'cash_disabled',
+        'wallet_disabled',
+        'invalid_checkout'
+      ].contains(e.code)) {
+        await widget.api.clearCheckout();
+        pendingCheckout = null;
+        quote = null;
+        checkoutId = null;
+      }
+      rethrow;
+    }
+    await widget.api.clearCheckout();
+    pendingCheckout = null;
+    cartNotice =
+        'Solicitud recibida. Conservamos tu carrito; consulta el resultado en Pedidos y no vuelvas a pagar.';
     quote = null;
     orders = await widget.api.call('/orders');
     await openOrder(placed['id']);
     destination = 2;
   }
 
+  Future<void> recoverCheckout(bool retry) async {
+    final intent = pendingCheckout;
+    if (intent == null) return;
+    dynamic recovered;
+    try {
+      recovered = retry
+          ? await widget.api.call('/orders',
+              method: 'POST',
+              body: {...intent, 'cardToken': null},
+              retry: false)
+          : await widget.api.call('/orders/${intent['operationId']}');
+    } on DeliveryApiException catch (e) {
+      if (retry &&
+          [
+            'quote_expired',
+            'quote_used',
+            'checkout_pending',
+            'cash_disabled',
+            'wallet_disabled',
+            'invalid_checkout'
+          ].contains(e.code)) {
+        await widget.api.clearCheckout();
+        pendingCheckout = null;
+        quote = null;
+        checkoutId = null;
+        orders = await widget.api.call('/orders');
+      }
+      rethrow;
+    }
+    await widget.api.clearCheckout();
+    pendingCheckout = null;
+    quote = null;
+    checkoutId = null;
+    await openOrder(recovered['id']);
+    orders = await widget.api.call('/orders');
+    destination = 2;
+  }
+
   Future<void> webCheckout() async {
+    if (pendingCheckout != null ||
+        orders.any((item) => item['state'] == 'payment_pending')) {
+      throw Exception('Recupera tu compra pendiente antes de crear otra.');
+    }
     if (cartUncertain) {
       throw Exception('Actualiza el carrito guardado antes de ir al pago.');
     }
@@ -784,8 +869,13 @@ class _CustomerAreaState extends State<CustomerArea>
                             if (settings?['provider'] == 'sandbox')
                               const DropdownMenuItem(
                                   value: 'card',
-                                  child:
-                                      Text('Tarjeta de prueba, sin cobro real'))
+                                  child: Text(
+                                      'Tarjeta de prueba, sin cobro real')),
+                            for (final wallet in settings?['wallets'] ?? [])
+                              DropdownMenuItem(
+                                  value: wallet['method'] as String,
+                                  child: Text(
+                                      '${wallet['method'].toString().toUpperCase()} · verificación manual'))
                           ],
                           onChanged: busy
                               ? null
@@ -812,6 +902,20 @@ class _CustomerAreaState extends State<CustomerArea>
                   if (!busy && orders.isEmpty)
                     const Text(
                         'Aún no tienes pedidos. Cuando confirmes uno podrás seguirlo aquí.'),
+                  if (pendingCheckout != null) ...[
+                    const Text(
+                        'Solicitud sin confirmar. Recupera antes de crear otra compra; el carrito se conserva.'),
+                    OutlinedButton(
+                        onPressed: busy
+                            ? null
+                            : () => run(() => recoverCheckout(false)),
+                        child: const Text('Recuperar solicitud de compra')),
+                    OutlinedButton(
+                        onPressed: busy
+                            ? null
+                            : () => run(() => recoverCheckout(true)),
+                        child: const Text('Reintentar la misma solicitud')),
+                  ],
                   for (final item in orders)
                     ListTile(
                         title: Text(item['quote']['branch']['name']),
@@ -821,6 +925,17 @@ class _CustomerAreaState extends State<CustomerArea>
                             ? null
                             : () => run(() => openOrder(item['id']))),
                   if (order != null) ...[
+                    if (['yape', 'plin'].contains(order['method']))
+                      OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(
+                                      builder: (_) => WalletPayment(
+                                          api: widget.api,
+                                          orderId: order['id']))),
+                          child: const Text('Ver pago Yape / Plin pendiente')),
                     Text(
                         'Estado: ${deliveryStateLabel(order['state'] as String)}'),
                     Text('Destino: ${order['quote']['address']['street']}'),

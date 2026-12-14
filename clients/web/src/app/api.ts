@@ -1,4 +1,13 @@
 import { Injectable } from '@angular/core';
+export class ApiFailure extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
 
 @Injectable({ providedIn: 'root' })
 export class Api {
@@ -56,10 +65,12 @@ export class Api {
     }
     if (!response.ok) {
       const problem = await response.json().catch(() => ({}));
-      throw new Error(
+      throw new ApiFailure(
         response.status >= 500
           ? 'El servicio no está disponible. Inténtalo de nuevo.'
           : problem.detail || problem.title || 'No se pudo completar la operación.',
+        response.status,
+        problem.code || '',
       );
     }
     const content = await response.text();

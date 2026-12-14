@@ -1,12 +1,14 @@
 import { Component, inject, signal, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Api } from './api';
+import { Api, ApiFailure } from './api';
 import { MerchantWorkspace } from './merchant';
 import { AdminWorkspace } from './admin';
 import { Tracking } from './tracking';
 import { TrackingRefresh } from './tracking-session';
 import { CardPayment } from './card-payment';
+import { WalletPayment } from './wallet-payment';
+import { PendingCheckout, saveCheckout, readCheckout, clearCheckout } from './checkout-recovery';
 import { LocationMap } from './location-map';
 import { NotificationCenter } from './notification-center';
 import { OtpCooldown, validCoordinates, currentCoverage, CoverageResult } from './account-controls';
@@ -18,6 +20,7 @@ import { OtpCooldown, validCoordinates, currentCoverage, CoverageResult } from '
     MerchantWorkspace,
     AdminWorkspace,
     CardPayment,
+    WalletPayment,
     LocationMap,
     NotificationCenter,
   ],
@@ -251,6 +254,47 @@ export class App implements OnInit, OnDestroy {
   quote = signal<any>(null);
   method = 'cash';
   paymentSettings: any = {};
+  pendingCheckout = signal<PendingCheckout | null>(null);
+  async recoverCheckout(retry = false) {
+    const intent = this.pendingCheckout();
+    if (!intent) return;
+    let order: any;
+    try {
+      order = retry
+        ? await this.api.call('/orders', 'POST', { ...intent, cardToken: null }, false)
+        : await this.api.call('/orders/' + intent.operationId);
+    } catch (e) {
+      if (
+        retry &&
+        e instanceof ApiFailure &&
+        [
+          'quote_expired',
+          'quote_used',
+          'checkout_pending',
+          'cash_disabled',
+          'wallet_disabled',
+          'invalid_checkout',
+        ].includes(e.code)
+      ) {
+        clearCheckout(localStorage, this.user().id);
+        this.pendingCheckout.set(null);
+        this.quote.set(null);
+        this.checkoutOperation = '';
+        this.orders.set(await this.api.call('/orders'));
+      }
+      throw e;
+    }
+    clearCheckout(localStorage, this.user().id);
+    this.pendingCheckout.set(null);
+    this.quote.set(null);
+    this.checkoutOperation = '';
+    this.tab.set('orders');
+    await this.openOrder(order.id);
+    this.orders.set(await this.api.call('/orders'));
+    this.notice.set(
+      'Compra recuperada. No vuelvas a transferir si ya pagaste. El carrito se conserva.',
+    );
+  }
   orders = signal<any[]>([]);
   selectedOrder = signal<any>(null);
   delivery = signal<any>(null);
@@ -359,7 +403,14 @@ export class App implements OnInit, OnDestroy {
     this.addressId = this.addresses()[0]?.id || '';
     this.selectAddress();
     this.paymentSettings = await this.api.call('/payments/settings');
+    const enabledMethods = [
+      'cash',
+      ...(['sandbox', 'mercadopago'].includes(this.paymentSettings.provider) ? ['card'] : []),
+      ...(this.paymentSettings.wallets || []).map((wallet: any) => wallet.method),
+    ];
+    if (!enabledMethods.includes(this.method)) this.method = 'cash';
     this.orders.set(await this.api.call('/orders'));
+    this.pendingCheckout.set(readCheckout(localStorage, this.user().id));
     this.cases.set(
       (await this.api.call('/support/cases')).filter(
         (item: any) => item.openedBy === this.user()?.id,
@@ -561,10 +612,14 @@ export class App implements OnInit, OnDestroy {
     );
   }
   async checkout() {
+    if (this.pendingCheckout())
+      throw new Error('Hay una solicitud sin confirmar. Recupera o reintenta esa misma solicitud.');
+    if (this.orders().some((item: any) => item.state === 'payment_pending'))
+      throw new Error('Recupera tu compra pendiente desde Pedidos antes de confirmar otra.');
     if (!this.quote()) throw new Error('Calcula el total antes de confirmar.');
     if (this.method === 'card' && this.paymentSettings.provider !== 'sandbox' && !this.cardToken)
       throw new Error('Completa los campos seguros de la tarjeta.');
-    const order = await this.api.call('/orders', 'POST', {
+    const body = {
       operationId: (this.checkoutOperation ||= crypto.randomUUID()),
       quoteId: this.quote().id,
       method: this.method,
@@ -574,13 +629,40 @@ export class App implements OnInit, OnDestroy {
             ? JSON.stringify({ token: 'sandbox-approved', paymentMethodId: 'visa', issuerId: null })
             : this.cardToken
           : null,
-    });
-    try {
-      await this.api.call('/cart', 'PUT', { branchId: order.branchId, lines: [] });
-    } catch {
-      this.notice.set('El pedido fue recibido, pero no se pudo vaciar el carrito guardado.');
+    };
+    if (['yape', 'plin', 'cash'].includes(this.method)) {
+      const intent = { operationId: body.operationId, quoteId: body.quoteId, method: body.method };
+      saveCheckout(localStorage, this.user().id, intent);
+      this.pendingCheckout.set(intent);
     }
-    this.basket.set([]);
+    let order: any;
+    try {
+      order = await this.api.call('/orders', 'POST', body, false);
+    } catch (e) {
+      if (
+        e instanceof ApiFailure &&
+        [
+          'quote_expired',
+          'quote_used',
+          'checkout_pending',
+          'cash_disabled',
+          'wallet_disabled',
+          'invalid_checkout',
+        ].includes(e.code)
+      ) {
+        clearCheckout(localStorage, this.user().id);
+        this.pendingCheckout.set(null);
+        this.quote.set(null);
+        this.checkoutOperation = '';
+        this.orders.set(await this.api.call('/orders'));
+      }
+      throw e;
+    }
+    clearCheckout(localStorage, this.user().id);
+    this.pendingCheckout.set(null);
+    this.notice.set(
+      'Solicitud recibida. Conservamos tu carrito; consulta el resultado en Pedidos y no vuelvas a pagar.',
+    );
     this.quote.set(null);
     this.tab.set('orders');
     await this.openOrder(order.id);

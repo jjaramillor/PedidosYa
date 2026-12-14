@@ -18,10 +18,10 @@ public sealed class OrderService(NpgsqlDataSource source,IPricingDirectory prici
  }
  public async Task<OrderView> PlaceAsync(Caller caller,CheckoutInput request,CancellationToken ct)
  {
-  Guard.Require(request.OperationId!=Guid.Empty&&request.Method is "card" or "cash"&&(request.CardToken?.Length??0)<=1000,"invalid_checkout","Confirmación inválida.");
+  Guard.Require(request.OperationId!=Guid.Empty&&request.Method is "card" or "cash" or "yape" or "plin"&&(request.CardToken?.Length??0)<=1000,"invalid_checkout","Confirmación inválida.");
   Guard.Require(await coverage.FlagAsync("orders.enabled",ct),"ordering_disabled","Los pedidos están temporalmente suspendidos.",503);
   var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Encode(request))));
-  await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);await GateAsync(db,tx,"order:"+request.OperationId,ct);
+  await using var db=await source.OpenConnectionAsync(ct);await using var tx=await db.BeginTransactionAsync(ct);await GateAsync(db,tx,"customer-checkout:"+caller.Id,ct);await GateAsync(db,tx,"order:"+request.OperationId,ct);
   await using(var query=Command(db,tx,"SELECT customer_id,request_hash FROM orders.orders WHERE id=@id",("id",request.OperationId)))
   {
    await using var reader=await query.ExecuteReaderAsync(ct);
@@ -31,13 +31,16 @@ public sealed class OrderService(NpgsqlDataSource source,IPricingDirectory prici
     await reader.DisposeAsync();return await GetAsync(request.OperationId,ct);
    }
   }
+  await using(var pending=Command(db,tx,"SELECT EXISTS(SELECT 1 FROM orders.orders WHERE customer_id=@customer AND state='payment_pending')",("customer",caller.Id)))
+   Guard.Require(await pending.ExecuteScalarAsync(ct) is false,"checkout_pending","Ya tienes una compra pendiente. Recupérala desde Pedidos antes de crear otra.",409);
   var quote=await pricing.ReadQuoteAsync(caller.Id,request.QuoteId,ct);
+  Guard.Require(await payments.MethodEnabledAsync(request.Method,ct),"wallet_disabled","Este medio de pago no está habilitado.",422);
   Guard.Require(quote.ExpiresAt>DateTimeOffset.UtcNow,"quote_expired","La cotización venció.",409);
   if(request.Method=="cash")
   {
    var zone=await coverage.LocateAsync(quote.Address.Location,ct);Guard.Require(zone.CashEnabled&&await coverage.FlagAsync("cash.enabled",ct),"cash_disabled","Efectivo no habilitado.",422);
   }
-  else Guard.Require(!string.IsNullOrWhiteSpace(request.CardToken),"card_token_required","Falta token de tarjeta.");
+  else if(request.Method=="card")Guard.Require(!string.IsNullOrWhiteSpace(request.CardToken),"card_token_required","Falta token de tarjeta.");
   await ExecuteAsync(db,tx,"INSERT INTO orders.orders(id,customer_id,branch_id,state,quote,method,protected_token,request_hash) VALUES (@id,@customer,@branch,'payment_pending',@quote::jsonb,@method,@token,@hash)",ct,
    ("id",request.OperationId),("customer",caller.Id),("branch",quote.Branch.Id),("quote",Encode(quote)),("method",request.Method),("token",request.CardToken is null?null:protector.Protect(request.CardToken)),("hash",fingerprint));
   await Outbox.EnqueueAsync(db,tx,"orders.checkout-requested.v1",new{OrderId=request.OperationId},caller.Correlation,ct);

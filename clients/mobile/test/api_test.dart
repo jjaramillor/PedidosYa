@@ -43,6 +43,37 @@ void main() {
     expect(api.serverNow.isBefore(DateTime.utc(2001, 1, 1, 12, 0, 3)), isTrue);
     expect(api.serverNow.isAfter(DateTime.utc(2001, 1, 1, 12)), isTrue);
   });
+  test(
+      'pending checkout survives client recreation only for the authenticated owner and never stores a card token',
+      () async {
+    final client = MockClient((r) async => http.Response(
+        '{"accessToken":"token","refreshToken":"refresh","user":{"id":"alice"}}',
+        200));
+    final api = DeliveryApi(baseUrl: 'https://example.test', client: client);
+    addTearDown(api.dispose);
+    await api.verify('c', '123456');
+    await api.saveCheckout({
+      'operationId': 'o',
+      'quoteId': 'q',
+      'method': 'plin',
+      'cardToken': 'secret'
+    });
+    expect(await api.pendingCheckout(),
+        {'operationId': 'o', 'quoteId': 'q', 'method': 'plin'});
+    expect(storage['delivery.checkout.alice'], isNot(contains('secret')));
+    await api.forgetSession();
+    expect(await api.pendingCheckout(), isNull);
+    final restored = DeliveryApi(
+        baseUrl: 'https://example.test',
+        client: MockClient((r) async => http.Response(
+            '{"accessToken":"token","refreshToken":"refresh","user":{"id":"alice"}}',
+            200)));
+    addTearDown(restored.dispose);
+    await restored.verify('c', '123456');
+    expect((await restored.pendingCheckout())?['operationId'], 'o');
+    await restored.clearCheckout();
+    expect(await restored.pendingCheckout(), isNull);
+  });
 
   test('logout invalidates a delayed refresh and prevents silent restoration',
       () async {

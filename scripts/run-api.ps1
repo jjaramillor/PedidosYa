@@ -1,4 +1,4 @@
-param([string]$BootstrapAdminEmail,[switch]$Validation)
+param([string]$BootstrapAdminEmail,[switch]$Validation,[switch]$ManualPayments)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $envFile = Join-Path $projectRoot '.env'
@@ -41,6 +41,7 @@ if ($Validation) {
     $settings['Documents__Root'] = Join-Path $validationRoot 'uploads'
     $settings['BootstrapAdminEmail'] = ''
 }
+if($ManualPayments){$settings['Payments__Provider']='manual';$settings['Payments__AccessToken']='';$settings['Payments__PublicKey']='';$settings['Payments__WebhookSecret']=''}
 try {
     foreach ($name in $settings.Keys) {
         $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')

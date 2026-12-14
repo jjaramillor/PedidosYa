@@ -118,6 +118,7 @@ public sealed class MvpMaintenance(IServiceScopeFactory scopes,IConfiguration co
    {
     using var scope=scopes.CreateScope();var s=scope.ServiceProvider;
     await s.GetRequiredService<OrderService>().ExpireAcceptanceAsync(stoppingToken);
+    await s.GetRequiredService<PaymentService>().ExpireManualAsync(stoppingToken);
     foreach(var item in await s.GetRequiredService<OrderService>().ListAsync(new(Guid.Empty,true,"maintenance"),null,stoppingToken))
      if(item.State is "accepted" or "preparing" or "ready")await s.GetRequiredService<DispatchService>().OfferAsync(item.Id,stoppingToken);
     await s.GetRequiredService<DeliveryService>().PurgeLocationsAsync(stoppingToken);

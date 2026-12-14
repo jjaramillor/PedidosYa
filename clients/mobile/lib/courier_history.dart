@@ -143,7 +143,8 @@ class _CourierDeliveryRecordState extends State<CourierDeliveryRecord> {
                 ].join(', '))),
           Text(
               'Total del pedido: ${order['quote']['currency']} ${(order['quote']['total'] / 100).toStringAsFixed(2)}'),
-          Text('Método: ${order['method'] == 'cash' ? 'Efectivo' : 'Tarjeta'}'),
+          Text(
+              'Método: ${order['method'] == 'cash' ? 'Efectivo' : order['method'] == 'card' ? 'Tarjeta' : order['method'].toString().toUpperCase()}'),
           const Text(
               'Registro de solo lectura. El total del pedido no es tu ganancia.'),
           OutlinedButton(

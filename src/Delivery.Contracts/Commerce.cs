@@ -50,6 +50,7 @@ public interface IOrderDirectory
 public sealed record PaymentResult(Guid Id,string State,string? ClientSecret);
 public interface IPaymentDirectory
 {
+    Task<bool> MethodEnabledAsync(string method,CancellationToken ct);
     Task<PaymentResult> CreateAsync(Guid order,Guid customer,long amount,string currency,string method,string? token,CancellationToken ct);
     Task CancelAsync(Guid order,Guid operation,CancellationToken ct);
     Task CaptureAsync(Guid order,Guid operation,CancellationToken ct);

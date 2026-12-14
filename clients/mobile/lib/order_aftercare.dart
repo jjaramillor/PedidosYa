@@ -217,7 +217,7 @@ class _OrderAftercareState extends State<OrderAftercare> {
         if (paymentError != null) Text(paymentError!),
         if (payment != null) ...[
           Text(
-              'Método: ${payment['method'] == 'cash' ? 'Efectivo' : 'Tarjeta'}'),
+              'Método: ${payment['method'] == 'cash' ? 'Efectivo' : payment['method'] == 'card' ? 'Tarjeta' : payment['method'].toString().toUpperCase()}'),
           Text('Estado: ${const {
                 'pending': 'Pendiente',
                 'authorized': 'Autorizado',
@@ -225,7 +225,10 @@ class _OrderAftercareState extends State<OrderAftercare> {
                 'cancelled': 'Cancelado',
                 'refunded': 'Reembolsado',
                 'failed': 'Fallido',
-                'rejected': 'Rechazado'
+                'rejected': 'Rechazado',
+                'awaiting_verification': 'Pendiente de verificación',
+                'refund_pending': 'Devolución pendiente',
+                'expired': 'Vencido'
               }[payment['state']] ?? payment['state']}'),
           Text('Importe: ${money(payment['amount'])}'),
           Text('Cobrado: ${money(payment['captured'])}'),

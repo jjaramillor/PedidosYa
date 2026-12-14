@@ -575,6 +575,11 @@
               <label
                 >Medio de pago<select [(ngModel)]="method">
                   <option value="cash">Efectivo (sujeto a disponibilidad)</option>
+                  @for (wallet of paymentSettings.wallets || []; track wallet.method) {
+                    <option [value]="wallet.method">
+                      {{ wallet.method | uppercase }} · verificación manual
+                    </option>
+                  }
                   @if (paymentSettings.provider === 'sandbox') {
                     <option value="card">Tarjeta de prueba — sin cobro real</option>
                   }
@@ -614,6 +619,22 @@
   @if (tab() === 'orders') {
     <section class="panel">
       <h1>Mis pedidos</h1>
+      @if (pendingCheckout()) {
+        <p>
+          Hay una solicitud sin respuesta confirmada. El carrito se conserva. Recupera antes de
+          crear otra compra.
+        </p>
+        <button [disabled]="busy()" (click)="run(recoverCheckout.bind(this, false))">
+          Recuperar solicitud de compra
+        </button>
+        <button
+          class="secondary"
+          [disabled]="busy()"
+          (click)="run(recoverCheckout.bind(this, true))"
+        >
+          Reintentar la misma solicitud sin duplicarla
+        </button>
+      }
       <button class="secondary" (click)="run(loadAccount.bind(this))">Actualizar</button>
       <div class="grid">
         @for (item of orders(); track item.id) {
@@ -648,6 +669,9 @@
           Actualizar seguimiento
         </button>
         <p>Entrega en {{ selectedOrder().quote.address.street }}</p>
+        @if (['yape', 'plin'].includes(selectedOrder().method)) {
+          <wallet-payment [orderId]="selectedOrder().id" />
+        }
         <location-map
           [point]="selectedOrder().quote.address.location"
           [courier]="delivery()?.lastLocation || null"

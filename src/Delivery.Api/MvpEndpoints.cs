@@ -82,7 +82,15 @@ public static class MvpEndpoints
   api.MapPost("/deliveries/{id:guid}/actions",async(Guid id,DeliveryAction r,HttpContext c,DeliveryService s,CancellationToken ct)=>{await s.ActionAsync(Caller.From(c),id,r,ct);return Results.NoContent();});
   api.MapPost("/deliveries/{id:guid}/location",async(Guid id,Coordinate r,HttpContext c,DeliveryService s,CancellationToken ct)=>{await s.UpdateLocationAsync(Caller.From(c),id,r,ct);return Results.NoContent();});
   api.MapPut("/admin/orders/{id:guid}/courier",async(Guid id,ReassignmentInput r,HttpContext c,DispatchService s,IDeliveryDirectory d,CancellationToken ct)=>{await s.ReassignAsync(Caller.From(c),id,r.CourierId,r.Reason,d,ct);return Results.NoContent();});
-  api.MapGet("/payments/settings",(PaymentService s)=>Results.Ok(s.Settings()));
+  api.MapGet("/payments/settings",async(PaymentService s,CancellationToken ct)=>Results.Ok(await s.SettingsAsync(ct)));
+  api.MapGet("/payments/wallets",async(PaymentService s,CancellationToken ct)=>Results.Ok((await s.WalletSettingsAsync(ct)).Where(row=>row.Enabled)));
+  api.MapGet("/admin/payments/wallets",async(HttpContext c,PaymentService s,CancellationToken ct)=>{Caller.From(c).RequirePermission("finance.manage");return Results.Ok(await s.WalletSettingsAsync(ct));});
+  api.MapPut("/admin/payments/wallets/{method}",async(string method,SaveWallet r,HttpContext c,PaymentService s,CancellationToken ct)=>{await s.SaveWalletAsync(Caller.From(c),method,r,ct);return Results.NoContent();});
+  api.MapGet("/admin/payments/manual",async(HttpContext c,PaymentService s,CancellationToken ct)=>Results.Ok(await s.ManualQueueAsync(Caller.From(c),ct)));
+  api.MapGet("/orders/{id:guid}/manual-payment",async(Guid id,HttpContext c,PaymentService s,OrderService orders,CancellationToken ct)=>{var caller=Caller.From(c);var order=await orders.GetAsync(id,ct);Guard.Require(caller.Can("finance.manage")||order.CustomerId==caller.Id,"payment_access_denied","Pago no autorizado.",403);var detail=await s.ManualInfoAsync(id,ct);return Results.Ok(detail with {OrderState=order.State});});
+  api.MapPost("/admin/orders/{id:guid}/manual-payment",async(Guid id,ManualReview r,HttpContext c,PaymentService s,OrderService orders,CancellationToken ct)=>{await s.ReviewManualAsync(Caller.From(c),id,r,orders,ct);return Results.NoContent();});
+  api.MapPost("/admin/orders/{id:guid}/manual-refunds",async(Guid id,ManualRefund r,HttpContext c,PaymentService s,OrderService orders,CancellationToken ct)=>{await s.RefundManualAsync(Caller.From(c),id,r,orders,ct);return Results.NoContent();});
+  api.MapPut("/orders/{id:guid}/manual-payment/report",async(Guid id,MessageInput r,HttpContext c,PaymentService s,CancellationToken ct)=>{await s.ReportManualAsync(Caller.From(c),id,r.Message,ct);return Results.NoContent();});
   api.MapGet("/orders/{id:guid}/payment",async(Guid id,HttpContext c,PaymentService s,OrderService orders,CancellationToken ct)=>{Guard.Require(Caller.From(c).Can("finance.manage")||Caller.From(c).Can("payments.refund")||await orders.CanReadAsync(Caller.From(c),id,ct),"payment_access_denied","Pago no autorizado.",403);return Results.Ok(await s.InfoAsync(id,ct));});
   api.MapPost("/admin/orders/{id:guid}/refunds",async(Guid id,RefundInput r,HttpContext c,PaymentService s,CancellationToken ct)=>{await s.RefundAsync(Caller.From(c),id,r,ct);return Results.NoContent();});
   api.MapPost("/admin/payments/reconcile",async(HttpContext c,PaymentService s,CancellationToken ct)=>Results.Ok(await s.ReconcileAsync(Caller.From(c),ct)));
@@ -119,4 +127,3 @@ public static class MvpEndpoints
   api.MapGet("/documents/{id:guid}",async(Guid id,HttpContext c,PrivateDocumentStore s,SupportService support,CancellationToken ct)=>{var caller=Caller.From(c);var caseReview=caller.Can("support.manage")&&await support.CaseEvidenceAsync(id,ct);var file=await s.GetAsync(caller,id,ct,caseReview);return Results.File(s.PathFor(id),file.ContentType,file.Name);});
  }
 }
-

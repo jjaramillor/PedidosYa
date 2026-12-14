@@ -720,6 +720,7 @@
 @if (can('finance.manage')) {
   <section class="panel" [hidden]="section() !== 'finance'">
     <h2>Finanzas</h2>
+    <wallet-admin />
     <button (click)="run(reconcile.bind(this))">Conciliar pagos</button>
     @for (item of reconciliation(); track item.paymentId) {
       <p>

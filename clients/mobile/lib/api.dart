@@ -5,7 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
 class DeliveryApiException implements Exception {
-  DeliveryApiException(this.statusCode, this.message);
+  DeliveryApiException(this.statusCode, this.message, [this.code = '']);
+  final String code;
   final int statusCode;
   final String message;
   @override
@@ -19,6 +20,39 @@ class DeliveryApi {
   final http.Client _client;
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
   String? _access;
+  String? _userId;
+  String? get userId => _userId;
+  Future<Map<String, dynamic>?> pendingCheckout() async {
+    if (_userId == null) return null;
+    final raw = await _storage.read(key: 'delivery.checkout.$_userId');
+    if (raw == null) return null;
+    try {
+      return Map<String, dynamic>.from(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveCheckout(Map<String, dynamic> value) async {
+    if (_userId == null) {
+      throw Exception(
+          'No se pudo identificar la cuenta para recuperar la compra. Ingresa de nuevo.');
+    }
+    await _storage.write(
+        key: 'delivery.checkout.$_userId',
+        value: jsonEncode({
+          'operationId': value['operationId'],
+          'quoteId': value['quoteId'],
+          'method': value['method']
+        }));
+  }
+
+  Future<void> clearCheckout() async {
+    if (_userId != null) {
+      await _storage.delete(key: 'delivery.checkout.$_userId');
+    }
+  }
+
   void Function(String message)? onSessionEnded;
   int _credentialEpoch = 0;
   bool _locallySignedOut = false;
@@ -84,7 +118,8 @@ class DeliveryApi {
               ? value['detail'] ??
                   value['title'] ??
                   'No se pudo completar la operación.'
-              : 'Servicio no disponible.');
+              : 'Servicio no disponible.',
+          value is Map ? value['code']?.toString() ?? '' : '');
     }
     return value;
   }
@@ -144,6 +179,7 @@ class DeliveryApi {
         throw DeliveryApiException(401, 'La sesión cambió.');
       }
       _access = session['accessToken'];
+      _userId = session['user']?['id'];
       _locallySignedOut = false;
     });
     _credentialWrites = write;
@@ -155,6 +191,7 @@ class DeliveryApi {
     _credentialEpoch++;
     _locallySignedOut = true;
     _access = null;
+    _userId = null;
     final deletion = _credentialWrites
         .catchError((Object _) {})
         .then((_) => _storage.delete(key: 'delivery.refresh'));
