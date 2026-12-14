@@ -111,6 +111,9 @@ Análisis Flutter sin observaciones y 47 pruebas aprobadas. APK debug compilado 
 - [x] F2-04 Ejecutar rendición de efectivo, cierre de liquidación y referencia externa mediante integración: reintentos concurrentes, límite de deuda y auditoría sin duplicados. Registrar pago no ejecuta transferencia. [Evidencia](docs/mvp/validacion-local.md#rendición-liquidaciones-y-cupones).
 - [x] F2-05 Validar financiación de cupón por comercio/plataforma, comisión, propina, incentivo idempotente y reembolso posterior a liquidación pagada sin editar historia. [Evidencia](docs/mvp/validacion-local.md#rendición-liquidaciones-y-cupones).
 - [ ] F2-06 Acordar tratamiento de impuestos, comprobantes y procedimiento de transferencia; un registro manual no ejecuta un pago bancario.
+- [x] F2-07 Detalle de liquidación por comercio, Administración y repartidor Android: movimientos incluidos en el cierre, ajustes positivos/negativos, suma neta frente al importe liquidado y fecha/referencia del registro de pago. Nuevo GET `/settlements/{id}` con permisos por cuenta y páginas de hasta 100 movimientos; los ajustes posteriores permanecen fuera del cierre anterior. Índice para consultar las líneas del cierre. Al cambiar participante se limpia el detalle anterior. No ejecuta ni verifica transferencias.
+
+Bloque de liquidaciones del 13 de diciembre: 55 pruebas .NET MVP/arquitectura y 49 Flutter aprobadas; compilación Angular y 15 regresiones web aprobadas. Informe local `TestResults/settlement-details.trx`. APK actualizado e instalado en el emulador: `.artifacts/mobile/Delivery-emulator-settlement-details-debug.apk`. La revisión visual de las nuevas pantallas y la aceptación integral COM-010/REP-010/PAG-006 siguen pendientes.
 
 ## F3 Alcance y aceptación
 

@@ -65,7 +65,11 @@
     <section class="panel">
       <h2>Comercios y sucursales</h2>
       <label
-        >Comercio<select [(ngModel)]="merchantId">
+        >Comercio<select
+          [disabled]="busy()"
+          [(ngModel)]="merchantId"
+          (change)="statement.set(null); settlementId.set('')"
+        >
           @for (item of businesses(); track item.id) {
             <option [value]="item.id">{{ item.name }} · {{ item.status }}</option>
           }
@@ -164,6 +168,12 @@
         }
         @for (item of statement().settlements; track item.id) {
           <p>{{ money(item.amount) }} · {{ item.paidAt ? 'Pagada' : 'Pendiente' }}</p>
+          <button class="secondary" (click)="settlementId.set(item.id)">
+            Ver detalle de liquidación
+          </button>
+        }
+        @if (settlementId()) {
+          <settlement-viewer [settlementId]="settlementId()" />
         }
       }
     </section>

@@ -2,11 +2,12 @@ import { Component, inject, OnInit, OnDestroy, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { Api } from './api';
+import { SettlementViewer } from './settlement-viewer';
 import { acceptanceSeconds, kitchenQueue } from './kitchen-queue';
 
 @Component({
   selector: 'merchant-workspace',
-  imports: [FormsModule, CommonModule],
+  imports: [FormsModule, CommonModule, SettlementViewer],
   templateUrl: './merchant.html',
   styleUrl: './app.css',
 })
@@ -230,6 +231,7 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
   selectedOrder = signal<any>(null);
   delivery = signal<any>(null);
   statement = signal<any>(null);
+  settlementId = signal('');
   application = { name: '', taxId: '', bankAccount: '', documentIds: [] as string[] };
   branch = {
     name: '',
@@ -393,6 +395,7 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
     this.delivery.set(null);
     this.team.set([]);
     this.statement.set(null);
+    this.settlementId.set('');
     this.reason = '';
     this.newProduct();
     this.products.set([]);
@@ -524,6 +527,8 @@ export class MerchantWorkspace implements OnInit, OnDestroy {
     this.notice.set('Pedido actualizado: ' + this.stateLabel(state) + '.');
   }
   async report() {
+    this.settlementId.set('');
+    this.statement.set(null);
     this.statement.set(await this.api.call('/statements/merchant/' + this.merchantId));
   }
 }

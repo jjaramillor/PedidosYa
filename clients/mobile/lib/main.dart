@@ -13,6 +13,7 @@ import 'presentation.dart';
 import 'notifications.dart';
 import 'account.dart';
 import 'order_history.dart';
+import 'settlement_details.dart';
 
 void main() => runApp(const DeliveryApp());
 
@@ -768,6 +769,14 @@ class _CourierHomeState extends State<CourierHome> with WidgetsBindingObserver {
                                   'S/ ${(movement['amount'] / 100).toStringAsFixed(2)}')),
                         for (final settlement in earnings['settlements'])
                           ListTile(
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: busy
+                                  ? null
+                                  : () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute<void>(
+                                          builder: (_) => SettlementDetails(
+                                              api: api, id: settlement['id']))),
                               title: Text(
                                   'Liquidación: S/ ${(settlement['amount'] / 100).toStringAsFixed(2)}'),
                               subtitle: Text(settlement['paidAt'] == null

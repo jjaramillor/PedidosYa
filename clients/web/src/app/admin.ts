@@ -2,16 +2,23 @@ import { Component, inject, input, OnInit, OnDestroy, signal } from '@angular/co
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from './api';
+import { SettlementViewer } from './settlement-viewer';
 import { RefundIntent } from './refund-intent';
 import { visibleAdminSections, canDeleteCustomRole, AdminRole } from './admin-sections';
 
 @Component({
   selector: 'admin-workspace',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, SettlementViewer],
   templateUrl: './admin.html',
   styleUrl: './app.css',
 })
 export class AdminWorkspace implements OnInit, OnDestroy {
+  settlementId = signal('');
+  resetFinancialContext() {
+    this.statement.set(null);
+    this.settlementId.set('');
+    this.paymentReference = '';
+  }
   dispatchBranches = signal<{ id: string; name: string }[]>([]);
   dispatchBranchId = '';
   dispatchPolicyBranchId = '';
@@ -357,17 +364,21 @@ export class AdminWorkspace implements OnInit, OnDestroy {
     await this.reload();
   }
   async report() {
+    if (!this.participantId) throw new Error('Selecciona un participante.');
+    this.settlementId.set('');
+    this.statement.set(null);
     this.statement.set(
       await this.api.call('/statements/' + this.participantKind + '/' + this.participantId),
     );
   }
   async closeSettlement() {
-    await this.api.call(
+    const created = await this.api.call(
       '/admin/settlements/' + this.participantKind + '/' + this.participantId,
       'POST',
       { operationId: crypto.randomUUID(), reason: this.requiredReason() },
     );
     await this.report();
+    this.settlementId.set(created.id);
   }
   async incentive() {
     await this.api.call('/admin/orders/' + this.selectedOrder().id + '/incentives', 'POST', {
@@ -385,6 +396,8 @@ export class AdminWorkspace implements OnInit, OnDestroy {
       reason: this.requiredReason(),
     });
     await this.report();
+    this.paymentReference = '';
+    this.settlementId.set(id);
   }
   async cashCollection() {
     await this.api.call('/admin/couriers/' + this.participantId + '/cash-collections', 'POST', {

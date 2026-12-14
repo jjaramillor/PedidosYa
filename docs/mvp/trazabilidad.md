@@ -25,7 +25,7 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | COM-005 | Variantes y adicionales | Merchants, Pricing | `merchant/branches/{id}/products; cart; quotes` | Web variantes y extras; selección móvil |
 | COM-006 | Precio, stock y disponibilidad | Merchants | `merchant/branches/{branch}/products/{id}` | Web comercio |
 | COM-007 | Gestión operativa del pedido | Orders, Deliveries | `orders?branchId={id}; orders/{id}/actions; deliveries/{id}` | Web comercio |
-| COM-010 | Reportes y liquidaciones | Ledger | `statements/merchant/{id}; admin/settlements/merchant/{id}` | Web comercio y finanzas |
+| COM-010 | Reportes y liquidaciones | Ledger | `statements/merchant/{id}; settlements/{id}; admin/settlements/merchant/{id}` | Web comercio y finanzas; detalle paginado de movimientos del cierre y referencia de pago registrada |
 | REP-001 | Alta y documentos | Dispatch | `documents; couriers/apply; admin/couriers/{id}/decision` | Móvil y web administración |
 | REP-002 | Disponibilidad y zona | Dispatch, Configuration | `couriers/availability; coverage` | Móvil; posición reciente para ofertas |
 | REP-003 | Oferta y aceptación | Dispatch | `couriers/offers; couriers/offers/{id}/decision` | Móvil |
@@ -34,13 +34,13 @@ Los contratos de API listados usan el prefijo `/api/v1`, salvo el hub de SignalR
 | REP-006 | PIN de retiro | Deliveries | `deliveries/{id}/actions: picked_up` | Móvil; comercio obtiene PIN por API/web |
 | REP-007 | GPS y seguimiento | Deliveries | `deliveries/{id}/location` | Móvil, solo entrega activa; web seguimiento |
 | REP-008 | Prueba de entrega | Deliveries | `documents; deliveries/{id}/actions: delivered` | Móvil PIN o fotografía y confirmación de efectivo |
-| REP-010 | Ganancias e incentivos | Ledger | `statements/courier/{id}; admin/orders/{id}/incentives` | Móvil ganancias; web incentivo manual |
+| REP-010 | Ganancias e incentivos | Ledger | `statements/courier/{id}; settlements/{id}; admin/orders/{id}/incentives` | Móvil ganancias y detalle de liquidación; web incentivo manual |
 | PAG-001 | Pago con tarjeta | Payments | `orders; orders/{id}/payment; payments/webhooks/mercadopago` | Web CardForm; adapter Mercado Pago; sandbox Development |
 | PAG-002 | Pago en efectivo configurable | Configuration, Payments, Ledger | `admin/parameters/cash.enabled; admin/zones; admin/couriers/{id}/cash-collections` | Web/móvil; confirmación del repartidor y rendición manual |
 | PAG-003 | Tokenización segura | Payments | `payments/settings; orders` | Campos alojados por proveedor; sin PAN/CVV en backend |
 | PAG-004 | Reembolso parcial o total | Payments, Ledger | `admin/orders/{id}/refunds` | Web finanzas/soporte con permiso payments.refund |
 | PAG-005 | Conciliación de pasarela | Payments | `admin/payments/reconcile` | Web finanzas; sandbox identificado como simulado |
-| PAG-006 | Comisiones y liquidaciones | Pricing, Ledger | `statements/{kind}/{id}; admin/settlements/{kind}/{id}; admin/settlements/{id}/paid` | Web; cierre y registro de pago manual |
+| PAG-006 | Comisiones y liquidaciones | Pricing, Ledger | `statements/{kind}/{id}; settlements/{id}; admin/settlements/{kind}/{id}; admin/settlements/{id}/paid` | Web/móvil: detalle del cierre, suma de movimientos y registro de pago manual; sin verificación bancaria |
 | PRO-001 | Cupones básicos | Pricing | `admin/coupons; quotes` | Web administración y cliente; cupón móvil |
 | ADM-001 | Gestión de participantes | Identity, Merchants, Dispatch | `identity/admin/users; merchants/{id}/decision; admin/couriers/{id}/decision` | Web administración |
 | ADM-002 | Zonas y polígonos de cobertura | Configuration | `admin/zones` | Web vértices del polígono; validación PostGIS |

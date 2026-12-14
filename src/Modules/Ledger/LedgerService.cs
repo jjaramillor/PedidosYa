@@ -7,9 +7,36 @@ using static Delivery.BuildingBlocks.ModuleSql;
 namespace Delivery.Modules.Ledger;
 public sealed record Distribution(long Merchant,long Courier,long Platform);
 public sealed record SettlementInfo(Guid Id,string Account,string Currency,long Amount,DateTimeOffset ClosedAt,DateTimeOffset? PaidAt,string? ExternalReference);
+public sealed record SettlementMovement(Guid Id,Guid OrderId,string Kind,long Amount,DateTimeOffset At);
+public sealed record SettlementDetail(SettlementInfo Settlement,long MovementCount,long MovementTotal,bool Consistent,SettlementMovement[] Movements,Guid? NextCursor);
 public sealed class LedgerService(NpgsqlDataSource source,IMerchantDirectory merchants,IDispatchDirectory dispatch):ILedgerDirectory,IModuleMigration
 {
- public Task ApplyAsync(CancellationToken ct)=>MigrateAsync(source,typeof(LedgerService).Assembly,"ledger-001","Delivery.Modules.Ledger.Infrastructure.001.sql",ct);
+ public async Task ApplyAsync(CancellationToken ct)
+ {
+  await MigrateAsync(source,typeof(LedgerService).Assembly,"ledger-001","Delivery.Modules.Ledger.Infrastructure.001.sql",ct);
+  await MigrateAsync(source,typeof(LedgerService).Assembly,"ledger-002","Delivery.Modules.Ledger.Infrastructure.002.sql",ct);
+ }
+ public async Task<SettlementDetail> SettlementAsync(Caller caller,Guid id,int limit,Guid? after,CancellationToken ct)
+ {
+  Guard.Require(limit is >=1 and <=100,"invalid_limit","Consulta entre 1 y 100 movimientos.");
+  await using var db=await source.OpenConnectionAsync(ct);SettlementInfo item;
+  await using(var query=Command(db,null,"SELECT id,account,currency,amount,closed_at,paid_at,external_reference FROM ledger.settlements WHERE id=@id",("id",id)))
+  {
+   await using var reader=await query.ExecuteReaderAsync(ct);if(!await reader.ReadAsync(ct))throw new ApiException(404,"settlement_not_found","Liquidación inexistente.");
+   item=new(reader.GetGuid(0),reader.GetString(1),reader.GetString(2),reader.GetInt64(3),new(reader.GetDateTime(4)),reader.IsDBNull(5)?null:new DateTimeOffset(reader.GetDateTime(5)),reader.IsDBNull(6)?null:reader.GetString(6));
+  }
+  var account=item.Account.Split(':');
+  Guard.Require(account.Length==2&&Guid.TryParse(account[1],out _),"invalid_settlement_account","Cuenta de liquidación inválida.",500);
+  await AccessAsync(caller,account[0],Guid.Parse(account[1]),ct);
+  long count,total;
+  await using(var summary=Command(db,null,"SELECT count(*),COALESCE(sum(l.amount),0)::bigint FROM ledger.settlement_lines s JOIN ledger.lines l ON l.id=s.line_id WHERE s.settlement_id=@id",("id",id)))
+  {await using var reader=await summary.ExecuteReaderAsync(ct);await reader.ReadAsync(ct);count=reader.GetInt64(0);total=reader.GetInt64(1);}
+  var rows=new List<SettlementMovement>();
+  await using(var query=Command(db,null,"SELECT l.id,v.order_id,v.kind,l.amount,l.created_at FROM ledger.settlement_lines s JOIN ledger.lines l ON l.id=s.line_id JOIN ledger.vouchers v ON v.id=l.voucher_id WHERE s.settlement_id=@id AND (@after::uuid IS NULL OR l.id>@after::uuid) ORDER BY l.id LIMIT @limit",("id",id),("after",after),("limit",limit+1)))
+  {await using var reader=await query.ExecuteReaderAsync(ct);while(await reader.ReadAsync(ct))rows.Add(new(reader.GetGuid(0),reader.GetGuid(1),reader.GetString(2),reader.GetInt64(3),new(reader.GetDateTime(4))));}
+  var hasMore=rows.Count>limit;var page=rows.Take(limit).ToArray();
+  return new(item,count,total,total==item.Amount,page,hasMore?page[^1].Id:null);
+ }
  public static Distribution Distribute(QuoteSnapshot quote)
  {
   var commissionBase=quote.Subtotal-(quote.MerchantFundsDiscount?quote.Discount:0);

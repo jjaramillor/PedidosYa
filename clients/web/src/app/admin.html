@@ -505,12 +505,20 @@
       </p>
     }
     <label
-      >Tipo de cuenta<select [(ngModel)]="participantKind">
+      >Tipo de cuenta<select
+        [disabled]="busy()"
+        [(ngModel)]="participantKind"
+        (change)="participantId = ''; resetFinancialContext()"
+      >
         <option value="merchant">Comercio</option>
         <option value="courier">Repartidor</option>
       </select></label
     ><label
-      >Participante<select [(ngModel)]="participantId">
+      >Participante<select
+        [disabled]="busy()"
+        [(ngModel)]="participantId"
+        (change)="resetFinancialContext()"
+      >
         @if (participantKind === 'merchant') {
           @for (item of merchants(); track item.id) {
             <option [value]="item.id">{{ item.name }}</option>
@@ -538,12 +546,18 @@
       <button (click)="run(closeSettlement.bind(this))">Cerrar liquidación</button>
       @for (item of statement().settlements; track item.id) {
         <p>{{ money(item.amount) }} · {{ item.paidAt ? 'Pagada' : 'Pendiente de pago' }}</p>
+        <button class="secondary" (click)="settlementId.set(item.id)">
+          Ver detalle de liquidación
+        </button>
         @if (!item.paidAt) {
           <label>Referencia del pago realizado<input [(ngModel)]="paymentReference" /></label
           ><button class="secondary" (click)="run(markPaid.bind(this, item.id))">
             Registrar pago de liquidación
           </button>
         }
+      }
+      @if (settlementId()) {
+        <settlement-viewer [settlementId]="settlementId()" />
       }
     }
   </section>
