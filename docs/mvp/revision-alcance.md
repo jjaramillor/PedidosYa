@@ -2,6 +2,8 @@
 
 Fecha de revisión: 19 de noviembre de 2026.
 
+Actualización del 14 de diciembre de 2026: [brechas y prioridades de lanzamiento](brechas-lanzamiento.md). El usuario prioriza Yape/Plin/efectivo y difiere tarjeta de la primera salida; las 44 funcionalidades originales y sus ACE se conservan como línea base. Esta revisión de noviembre no describe por sí sola el estado actual de implementación.
+
 Actualización del 1 de diciembre de 2026: la diferencia de asignación de F3-03 dispone ahora de [política configurable, criterios y pruebas](asignacion-vehiculo-preparacion.md). La capacidad operativa es una entrega activa y límites opcionales de unidades; no se infieren peso/volumen ni parámetros de producción. La revisión siguiente conserva el contexto de su fecha original.
 
 ## Línea base

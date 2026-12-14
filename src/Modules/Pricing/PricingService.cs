@@ -137,7 +137,16 @@ public sealed class PricingService(NpgsqlDataSource source,ICustomerDirectory cu
   }
   Guard.Require(quote.ExpiresAt>clock.GetUtcNow(),"quote_expired","La cotización venció.",409);
   var currentBranch=await merchants.BranchAsync(quote.Branch.Id,ct);Guard.Require(currentBranch.Open,"branch_closed","El comercio cerró.",409);
-  await coverage.LocateAsync(quote.Address.Location,ct);
+  var zone=await coverage.LocateAsync(quote.Address.Location,ct);
+  var branchZone=await coverage.LocateAsync(currentBranch.Location,ct);
+  Guard.Require(zone.ZoneId==branchZone.ZoneId,"coverage_changed","La cobertura cambió. Solicita una nueva cotización.",409);
+  Guard.Require(currentBranch.Location==quote.Branch.Location&&currentBranch.Currency==quote.Currency,"branch_changed","El restaurante cambió de ubicación o moneda. Solicita una nueva cotización.",409);
+  Guard.Require(quote.Subtotal>=currentBranch.MinimumOrder,"minimum_order_changed","El pedido mínimo cambió. Solicita una nueva cotización.",409);
+  var distance=Geo.Kilometers(currentBranch.Location,quote.Address.Location);
+  var delivery=checked(zone.DeliveryBase+(long)Math.Ceiling((decimal)distance*zone.PerKilometer));
+  var courierPay=checked(zone.CourierBase+(long)Math.Ceiling((decimal)distance*zone.PerKilometer));
+  Guard.Require(delivery==quote.Delivery&&zone.ServiceFee==quote.Service&&zone.CommissionBasisPoints==quote.CommissionBasisPoints&&courierPay==quote.CourierPay,
+   "tariffs_changed","Las tarifas cambiaron. Solicita una nueva cotización.",409);
   var inputs=quote.Lines.Select(l=>new BasketLine(l.ProductId,l.Quantity,l.Modifiers.Select(m=>m.Id).ToArray())).ToArray();
   var current=Price(inputs,await merchants.ProductsAsync(quote.Branch.Id,inputs.Select(l=>l.ProductId),ct));
   Guard.Require(current.Zip(quote.Lines).All(pair=>pair.First.UnitPrice==pair.Second.UnitPrice),"price_changed","Los precios cambiaron. Solicita una nueva cotización.",409);

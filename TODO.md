@@ -1,12 +1,49 @@
 # TODO del MVP
 
-Control de trabajo actualizado el 13 de diciembre de 2026. Fuente de alcance: las 44 funcionalidades con Entrega = MVP de la sección 7 del documento original, incluyendo las tres «Debería».
+Control de trabajo actualizado el 14 de diciembre de 2026. Fuente de alcance: las 44 funcionalidades con Entrega = MVP de la sección 7 del documento original, incluyendo las tres «Debería».
 
 Una casilla marcada significa que la tarea concreta dispone de evidencia. No equivale a aceptación de todo su dominio ni a autorización de producción. Las funcionalidades de la última sección se marcan únicamente cuando su aceptación integral está documentada.
 
 ## Prioridad actual
 
-Priorizar implementación de capacidades pendientes y operación diaria del MVP. La aceptación por interfaces y los preparativos del piloto se conservan como tareas separadas; no bloquean los avances funcionales independientes.
+Priorizar bloqueos de lanzamiento, recorridos completos y preparación del piloto. No ampliar funciones opcionales mientras existan bloqueos P0/P1. Conservar el código adicional ya construido sin presentarlo como avance del alcance obligatorio. Repetir pedido, por ejemplo, es adicional a la matriz original.
+
+El usuario priorizó una primera salida en Perú con **Yape, Plin y efectivo**. Tarjeta se difiere de esa primera salida; PAG-001/003/005 no se marcan aceptadas por ese cambio. La matriz original de 44 funcionalidades permanece como línea base; un piloto de alcance reducido no equivale a completarla.
+
+## Lanzamiento: orden de ejecución
+
+Detalle de brechas, evidencia y criterios: [plan de lanzamiento](docs/mvp/brechas-lanzamiento.md). P0 bloquea el piloto con personas externas; P1 bloquea la apertura pública. Una excepción necesita quedar explícita en el alcance del piloto, con responsable y procedimiento.
+
+### P0 · Antes del piloto externo
+
+- [x] L0-00 Cambiar la prioridad de tandas de mejoras a cierre de brechas. Documentar alcance inicial Perú/Yape/Plin/efectivo, exclusiones y recursos disponibles; no declarar las 44 funcionalidades aceptadas.
+- [x] L0-01 Revalidar tarifas, comisión, pago del reparto, mínimo, ubicación y cobertura actuales al confirmar una cotización; rechazar cambios sin recobrar ni modificar silenciosamente importes. Conservar reintentos de una cotización ya confirmada. Diez casos nuevos de integración verificados; [evidencia y límites](docs/mvp/brechas-lanzamiento.md#primera-corrección-implementada-l0-01). No acepta por sí sola el checkout completo ni proveedores reales.
+- [ ] L0-02 Implementar Yape/Plin manual para la primera salida: cuenta receptora **de la plataforma** (elección confirmada por el usuario), QR/titular verificados, importe exacto, pendiente de verificación, confirmación autorizada contra abono real, referencia única, rechazo/vencimiento y devolución manual auditada. Una captura no prueba el abono. Faltan cuenta/QR concretos y responsable de revisión; definir registro contable y liquidaciones con cobro centralizado. No existe aún este flujo en el código.
+- [ ] L0-03 Revisar compra incierta/pago pendiente y recuperación de carrito en web/Android. Bloquear doble pedido/cobro, conservar intención, resolver rechazo/vencimiento y comprobar compensación/stock; integrar luego con Yape/Plin manual. No borrar la compra recuperable antes de tener resultado verificable.
+- [ ] L0-04 Configurar servidor piloto, dominio y HTTPS; verificar cookies/proxy, secretos privados, persistencia PostgreSQL/documentos/claves, backups y separación de datos DEMO. Sandbox existente no se presenta como pago real; configurar habilitación explícita de medios de la salida inicial.
+- [ ] L0-05 Configurar SMTP y remitente verificado; OTP real de registro/ingreso/recuperación, demoras, reenvío explícito, expiración, límites y cierre de sesiones desde web/Android. Proveedor y DNS pendientes; no basta Mailpit.
+- [ ] L0-06 Conectar Android físico disponible, compilar con firma de distribución y completar compra/reparto, cámara/PIN, GPS en primer/segundo plano, pantalla bloqueada, permisos, caída de red y parada de ubicación. AVD no sustituye estas pruebas. Revisar retención de posición de disponibilidad además del historial GPS.
+- [ ] L0-07 Definir operación del piloto: restaurante/repartidor/soporte, distritos y horarios, límites de pedidos, cobro de envío/comisión, rendición de efectivo, liquidaciones y devoluciones. Acordar impuestos/comprobantes y publicar políticas/contacto; no inferir tratamiento fiscal ni transferencias automáticas.
+- [ ] L0-08 Ejecutar recorrido de salida inicial con cuentas separadas: compra, verificación de pago manual, cocina, asignación, retiro, entrega, rechazo/cancelación, soporte y cierre financiero. Registrar criterio/evidencia por funcionalidad aplicable; resolver faltantes P0 antes de invitar usuarios externos.
+
+### P1 · Antes de abrir al público
+
+- [ ] L1-01 Piloto limitado con participantes y cupo acordados; registrar incidencias, tiempos de confirmación Yape/Plin, pedidos perdidos, entregas y saldos. Corregir fallos antes de ampliar acceso.
+- [ ] L1-02 Verificar alertas y recuperación de Outbox/pagos manuales/OTP, métricas y trazas sin datos sensibles; carga con umbrales acordados y respaldo/restauración en el entorno real.
+- [ ] L1-03 Revisar UI, accesibilidad y mensajes de error de los recorridos finales, incluyendo verificación manual del pago y consulta de soporte. Incorporar datos/fotos reales autorizados y decidir canal del comercio en tablet/móvil.
+- [ ] L1-04 Cerrar aceptación funcional del alcance de salida, riesgos/exclusiones, responsable operativo y procedimiento de reversión. Las ACE de tarjeta diferidas permanecen abiertas en el MVP original. No asignar fecha pública hasta disponer de evidencia del piloto.
+
+### Recursos que debe aportar el usuario
+
+Disponibles declarados: **Android físico y dominio temporal** (URL, versión Android y acceso DNS aún no registrados). Confirmar/preparar:
+
+- [ ] INS-01 URL/dominio y acceso DNS; servidor con Docker y persistencia, acceso de despliegue y HTTPS. Dimensionar antes de contratar si no existe.
+- [ ] INS-02 Cuenta Yape/Plin receptora **de la plataforma**, titular visible, QR y responsable de verificar abonos (modelo de cobro ya elegido). Probar ambas billeteras con el QR real. Credenciales en entorno privado, no en Git.
+- [ ] INS-03 Proveedor SMTP, remitente y acceso DNS para verificarlo. El correo debe llegar a destinatarios externos.
+- [ ] INS-04 Android, cable USB y depuración USB; identificar modelo/versión y preparar firma de distribución.
+- [ ] INS-05 Restaurante, repartidor, responsable de soporte, cobertura/horarios y cupo del piloto; nombre comercial, contacto, políticas y definición de comprobantes/transferencias.
+
+Mercado Pago deja de ser requisito de la primera salida solicitada. Su integración existente queda diferida para tarjeta; las credenciales de tarjeta no bloquean implementar el pago manual seleccionado.
 
 | Fase | Estado | Responsable funcional | Criterio de cierre |
 |---|---|---|---|
