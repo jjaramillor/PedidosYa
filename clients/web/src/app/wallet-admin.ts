@@ -57,19 +57,56 @@ import { manualState } from './manual-payment-controls';
     >
       Consultar pago del pedido
     </button>
-    <p>
-      Últimos 200 pendientes, vencidos, rechazados o por devolver. La captura del cliente no
-      acredita un abono.
+    <fieldset [disabled]="busy()">
+      <legend>Buscar pagos</legend>
+      <label
+        >Estado<select [(ngModel)]="queueState">
+          <option value="">Por atender e incidencias</option>
+          <option value="awaiting_verification">Por verificar</option>
+          <option value="refund_pending">Por devolver</option>
+          <option value="expired">Vencidos</option>
+          <option value="cancelled">Cancelados</option>
+          <option value="rejected">Rechazados</option>
+          <option value="captured">Abonos registrados</option>
+          <option value="refunded">Devueltos</option>
+        </select></label
+      >
+      <label
+        >Billetera<select [(ngModel)]="queueMethod">
+          <option value="">Ambas</option>
+          <option value="yape">Yape</option>
+          <option value="plin">Plin</option>
+        </select></label
+      >
+      <label
+        ><input type="checkbox" [(ngModel)]="reportedOnly" />Solo con referencia del cliente</label
+      >
+      <button (click)="run(search.bind(this))">Aplicar filtros</button>
+    </fieldset>
+    <p role="status">
+      {{ total() }} resultados · Página {{ page() }}. Primero devoluciones y luego pagos por vencer.
+      La referencia del cliente no acredita un abono.
     </p>
+    @if (queueError()) {
+      <p role="alert">No se pudo actualizar la cola. Vuelve a consultar antes de continuar.</p>
+    }
     @for (row of queue(); track row.orderId) {
       <p>
         {{ row.method | uppercase }} · {{ stateLabel(row.state) }} · PEN
-        {{ row.amount / 100 | number: '1.2-2' }} · Vence {{ row.expiresAt | date: 'short' }}
+        {{ row.amount / 100 | number: '1.2-2' }} · Vence {{ row.expiresAt | date: 'short' }} ·
+        Referencia del cliente: {{ row.customerReference || 'Sin reporte' }}
         <button [disabled]="busy()" (click)="run(open.bind(this, row.orderId))">
           Revisar {{ row.orderId }}
         </button>
       </p>
     }
+    @if (!busy() && !queueError() && queue().length === 0) {
+      <p>No hay pagos para esta consulta.</p>
+    }
+    <button [disabled]="busy() || page() <= 1" (click)="run(previous.bind(this))">Anterior</button>
+    <button [disabled]="busy() || page() * 50 >= total()" (click)="run(next.bind(this))">
+      Siguiente
+    </button>
     @if (detail(); as data) {
       <section class="panel">
         <h4>Pedido {{ data.payment.orderId }}</h4>
@@ -134,6 +171,13 @@ export class WalletAdmin implements OnInit {
   private api = inject(Api);
   wallets = signal<any[]>([]);
   queue = signal<any[]>([]);
+  total = signal(0);
+  page = signal(1);
+  queueError = signal(false);
+  queueState = '';
+  queueMethod = '';
+  reportedOnly = false;
+  private applied = { state: '', method: '', reportedOnly: false };
   detail = signal<any>(null);
   busy = signal(false);
   error = signal('');
@@ -162,12 +206,50 @@ export class WalletAdmin implements OnInit {
     }
   }
   async load() {
-    const [wallets, queue] = await Promise.all([
+    const [wallets] = await Promise.all([
       this.api.call<any[]>('/admin/payments/wallets'),
-      this.api.call<any[]>('/admin/payments/manual'),
+      this.loadQueue(this.page()),
     ]);
     this.wallets.set(wallets);
-    this.queue.set(queue);
+  }
+  async search() {
+    this.applied = {
+      state: this.queueState,
+      method: this.queueMethod,
+      reportedOnly: this.reportedOnly,
+    };
+    await this.loadQueue(1);
+  }
+  async previous() {
+    await this.loadQueue(this.page() - 1);
+  }
+  async next() {
+    await this.loadQueue(this.page() + 1);
+  }
+  async loadQueue(page: number) {
+    this.queue.set([]);
+    this.total.set(0);
+    this.queueError.set(false);
+    try {
+      const query = new URLSearchParams({
+        ...this.applied,
+        reportedOnly: String(this.applied.reportedOnly),
+        page: String(page),
+        pageSize: '50',
+      });
+      const result = await this.api.call('/admin/payments/manual/queue?' + query);
+      // A concurrent review may have removed the final row on this page.
+      if (page > 1 && !result.rows.length && result.total > 0) {
+        await this.loadQueue(Math.ceil(result.total / 50));
+        return;
+      }
+      this.page.set(result.total ? page : 1);
+      this.total.set(result.total);
+      this.queue.set(result.rows);
+    } catch (e) {
+      this.queueError.set(true);
+      throw e;
+    }
   }
   async save(wallet: any) {
     await this.api.call(

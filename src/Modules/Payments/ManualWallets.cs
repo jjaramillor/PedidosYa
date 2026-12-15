@@ -8,6 +8,8 @@ public sealed record WalletSettings(string Method,bool Enabled,string Holder,str
 public sealed record SaveWallet(bool Enabled,string Holder,string Account,string QrUrl,int Minutes,string Reason);
 public sealed record ManualReview(bool Accepted,long Amount,string Reference,string Reason);
 public sealed record ManualRefund(Guid OperationId,long Amount,string Reference,string Reason);
+public sealed record ManualQueueRow(Guid OrderId,string Method,string State,long Amount,DateTime ExpiresAt,string? CustomerReference);
+public sealed record ManualQueuePage(ManualQueueRow[] Rows,long Total,int Page,int PageSize);
 public sealed record ManualPayment(PaymentInfo Payment,WalletSettings Destination,DateTimeOffset ExpiresAt,string? Reference,string? CustomerReference)
 {public string? OrderState{get;init;}}
 
@@ -71,6 +73,28 @@ public sealed partial class PaymentService
   await using var query=Command(db,null,"SELECT order_id,method,state,amount,expires_at FROM payments.payments WHERE method IN('yape','plin') AND state IN('awaiting_verification','refund_pending','expired','cancelled','rejected') ORDER BY CASE state WHEN 'refund_pending' THEN 0 WHEN 'awaiting_verification' THEN 1 ELSE 2 END,created_at DESC LIMIT 200");
   await using var reader=await query.ExecuteReaderAsync(ct);var rows=new List<object>();
   while(await reader.ReadAsync(ct))rows.Add(new{OrderId=reader.GetGuid(0),Method=reader.GetString(1),State=reader.GetString(2),Amount=reader.GetInt64(3),ExpiresAt=reader.GetDateTime(4)});return rows.ToArray();
+ }
+ public async Task<ManualQueuePage> SearchManualQueueAsync(Caller caller,string? state,string? method,bool reportedOnly,int page,int pageSize,CancellationToken ct)
+ {
+  caller.RequirePermission("finance.manage");state=state?.Trim()??"";method=method?.Trim()??"";
+  Guard.Require(state is "" or "awaiting_verification" or "refund_pending" or "expired" or "cancelled" or "rejected" or "captured" or "refunded","invalid_payment_state","Estado de pago inválido.");
+  Guard.Require(method is "" or "yape" or "plin","invalid_wallet","Billetera inválida.");
+  Guard.Require(page is >=1 and <=100000&&pageSize is >=1 and <=100,"invalid_page","Página o tamaño inválido.");
+  const string filter="""
+   FROM payments.payments p LEFT JOIN payments.manual_claims c ON c.payment_id=p.id
+   WHERE p.method IN('yape','plin') AND (@method='' OR p.method=@method)
+   AND ((@state='' AND p.state IN('awaiting_verification','refund_pending','expired','cancelled','rejected')) OR p.state=@state)
+   AND (NOT @reported OR c.payment_id IS NOT NULL)
+   """;
+  await using var db=await source.OpenConnectionAsync(ct);
+  await using var tx=await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+  var parameters=new (string,object?)[]{("method",method),("state",state),("reported",reportedOnly)};
+  long total;
+  await using(var count=Command(db,tx,"SELECT count(*) "+filter,parameters))total=(long)(await count.ExecuteScalarAsync(ct))!;
+  await using var query=Command(db,tx,"SELECT p.order_id,p.method,p.state,p.amount,p.expires_at,c.reference "+filter+" ORDER BY CASE p.state WHEN 'refund_pending' THEN 0 WHEN 'awaiting_verification' THEN 1 ELSE 2 END,CASE WHEN p.state='awaiting_verification' THEN p.expires_at END ASC,p.created_at ASC,p.id ASC LIMIT @limit OFFSET @offset",[..parameters,("limit",pageSize),("offset",(page-1)*pageSize)]);
+  var rows=new List<ManualQueueRow>();
+  await using(var reader=await query.ExecuteReaderAsync(ct))while(await reader.ReadAsync(ct))rows.Add(new(reader.GetGuid(0),reader.GetString(1),reader.GetString(2),reader.GetInt64(3),reader.GetDateTime(4),reader.IsDBNull(5)?null:reader.GetString(5)));
+  await tx.CommitAsync(ct);return new(rows.ToArray(),total,page,pageSize);
  }
  public async Task ReviewManualAsync(Caller caller,Guid order,ManualReview request,IOrderDirectory orders,CancellationToken ct)
  {

@@ -45,6 +45,8 @@ El carrito no se borra al recibir un ID ni al quedar pendiente de pago. Se conse
 
 ## Verificación y pendientes
 
+La Administración dispone además de una [cola paginada con filtros](cola-billeteras.md) para revisión, incidencias, abonos registrados y devoluciones, sin el límite visual previo de 200 registros.
+
 `ManualWalletTests.cs` cubre ambas billeteras hasta entrega/cierre contable, reporte sin cobro, permisos, importe incorrecto, confirmación concurrente, referencia reutilizada, configuración incompleta, destino congelado, expiración, abono tardío, devolución real idempotente y recuperación del mismo pedido con carrito. `checkout-recovery.ts`/pruebas web comprueban aislamiento por cuenta, exclusión de tokens y ocultación de instrucciones tras vencimiento/cancelación. Flutter prueba reporte pendiente, cancelación y fallo de consulta, almacenamiento por usuario y reapertura tras respuesta perdida sin otro POST ni borrar carrito.
 
 Pendientes para aceptación L0-02/L0-06/L0-08: cuenta/QR reales, operador financiero, abono/devolución reales, revisión visual web/Android, red real y Android físico. Esta implementación y el APK debug no equivalen a lanzamiento público ni aceptación fiscal/financiera.
