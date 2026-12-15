@@ -119,6 +119,7 @@ public static class MvpEndpoints
   api.MapGet("/admin/parameters",async(HttpContext c,ConfigurationService s,CancellationToken ct)=>Results.Ok(await s.ParametersAsync(Caller.From(c),ct)));
   api.MapPut("/admin/parameters/{name}",async(string name,SaveParameter r,HttpContext c,ConfigurationService s,CancellationToken ct)=>{await s.SaveParameterAsync(Caller.From(c),name,r,ct);return Results.NoContent();});
   api.MapGet("/admin/audit",async(int? limit,HttpContext c,ConfigurationService s,CancellationToken ct)=>Results.Ok(await s.AuditLogAsync(Caller.From(c),limit??100,ct)));
+  api.MapGet("/admin/operations/status",async(HttpContext c,Npgsql.NpgsqlDataSource source,PaymentService payments,IConfiguration config,CancellationToken ct)=>{c.Response.Headers.CacheControl="no-store";return Results.Ok(await OperationalStatus.ReadAsync(Caller.From(c),source,payments,config,ct));});
   api.MapPost("/admin/coupons",async(CouponInput r,HttpContext c,PricingService s,CancellationToken ct)=>Results.Ok(new{Id=await s.SaveCouponAsync(Caller.From(c),Guid.CreateVersion7(),r,ct)}));
   api.MapGet("/admin/coupons",async(string? search,bool? active,HttpContext c,PricingService s,CancellationToken ct)=>Results.Ok(await s.CouponsAsync(Caller.From(c),search,active,ct)));
   api.MapGet("/admin/coupons/branches",async(HttpContext c,IMerchantDirectory s,CancellationToken ct)=>{Caller.From(c).RequirePermission("promotions.manage");return Results.Ok(await s.BranchReferencesAsync(ct));});

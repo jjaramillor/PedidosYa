@@ -10,11 +10,24 @@ public sealed record ManualReview(bool Accepted,long Amount,string Reference,str
 public sealed record ManualRefund(Guid OperationId,long Amount,string Reference,string Reason);
 public sealed record ManualQueueRow(Guid OrderId,string Method,string State,long Amount,DateTime ExpiresAt,string? CustomerReference);
 public sealed record ManualQueuePage(ManualQueueRow[] Rows,long Total,int Page,int PageSize);
+public sealed record ManualPaymentStatus(long AwaitingVerification,long Overdue,long RefundPending);
 public sealed record ManualPayment(PaymentInfo Payment,WalletSettings Destination,DateTimeOffset ExpiresAt,string? Reference,string? CustomerReference)
 {public string? OrderState{get;init;}}
 
 public sealed partial class PaymentService
 {
+ public async Task<ManualPaymentStatus> OperationalStatusAsync(Caller caller,CancellationToken ct)
+ {
+  caller.RequirePermission("platform.audit.read");
+  await using var query=source.CreateCommand("""
+   SELECT count(*) FILTER(WHERE state='awaiting_verification'),
+   count(*) FILTER(WHERE state='awaiting_verification' AND expires_at<=clock_timestamp()),
+   count(*) FILTER(WHERE state='refund_pending')
+   FROM payments.payments WHERE method IN('yape','plin') AND state IN('awaiting_verification','refund_pending')
+   """);
+  await using var reader=await query.ExecuteReaderAsync(ct);await reader.ReadAsync(ct);
+  return new(reader.GetInt64(0),reader.GetInt64(1),reader.GetInt64(2));
+ }
  public static bool IsManual(string method)=>method is "yape" or "plin";
  public async Task<bool> MethodEnabledAsync(string method,CancellationToken ct)=>IsManual(method)?(await WalletSettingsAsync(ct)).Any(row=>row.Method==method&&row.Enabled):method=="cash"||method=="card"&&options.Value.Provider is "sandbox" or "mercadopago";
  private static string AccountKey(string account)=>string.Concat(account.Where(char.IsLetterOrDigit)).ToUpperInvariant();

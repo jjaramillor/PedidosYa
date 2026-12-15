@@ -795,6 +795,9 @@
 @if (can('platform.audit.read')) {
   <section class="panel" [hidden]="section() !== 'audit'">
     <h2>Auditoría</h2>
+    @if (section() === 'audit') {
+      <operational-status />
+    }
     @for (item of audit(); track item.id) {
       <p>
         {{ item.occurredAt | date: 'short' }} · {{ item.module }} · {{ item.action }} —

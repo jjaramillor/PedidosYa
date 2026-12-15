@@ -5,13 +5,14 @@ import { Api } from './api';
 import { SettlementViewer } from './settlement-viewer';
 import { RefundIntent } from './refund-intent';
 import { WalletAdmin } from './wallet-admin';
+import { OperationalStatus } from './operational-status';
 import { couponPayload, couponStatus, localCouponDate } from './coupon-controls';
 import { caseLabels, supportQueue, SupportReplyIntent } from './support-controls';
 import { visibleAdminSections, canDeleteCustomRole, AdminRole } from './admin-sections';
 
 @Component({
   selector: 'admin-workspace',
-  imports: [CommonModule, FormsModule, SettlementViewer, WalletAdmin],
+  imports: [CommonModule, FormsModule, SettlementViewer, WalletAdmin, OperationalStatus],
   templateUrl: './admin.html',
   styleUrl: './app.css',
 })

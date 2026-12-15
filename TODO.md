@@ -36,6 +36,7 @@ Detalle de brechas, evidencia y criterios: [plan de lanzamiento](docs/mvp/brecha
 
 - [ ] L1-01 Piloto limitado con participantes y cupo acordados; registrar incidencias, tiempos de confirmación Yape/Plin, pedidos perdidos, entregas y saldos. Corregir fallos antes de ampliar acceso.
 - [ ] L1-02 Verificar alertas y recuperación de Outbox/pagos manuales/OTP, métricas y trazas sin datos sensibles; carga con umbrales acordados y respaldo/restauración en el entorno real.
+- [x] L1-02a Panel operativo de solo lectura en Auditoría: mensajes pendientes/reintentados/agotados, antigüedad de cola, pagos vencidos sin procesar y devoluciones pendientes. Señales técnicas con umbral configurable, sin payload ni cuentas; habilitación del trabajador no equivale a heartbeat. [Uso y límites](docs/mvp/estado-operativo.md). Alertas externas y ensayo real siguen pendientes.
 - [ ] L1-03 Revisar UI, accesibilidad y mensajes de error de los recorridos finales, incluyendo verificación manual del pago y consulta de soporte. Incorporar datos/fotos reales autorizados y decidir canal del comercio en tablet/móvil.
 - [ ] L1-04 Cerrar aceptación funcional del alcance de salida, riesgos/exclusiones, responsable operativo y procedimiento de reversión. Las ACE de tarjeta diferidas permanecen abiertas en el MVP original. No asignar fecha pública hasta disponer de evidencia del piloto.
 
