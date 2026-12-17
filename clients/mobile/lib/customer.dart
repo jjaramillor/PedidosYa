@@ -12,6 +12,7 @@ import 'order_history.dart';
 import 'product_details.dart';
 import 'order_aftercare.dart';
 import 'wallet_payment.dart';
+import 'form_dialog.dart';
 
 class CustomerArea extends StatefulWidget {
   const CustomerArea({super.key, required this.api});
@@ -271,37 +272,11 @@ class _CustomerAreaState extends State<CustomerArea>
   }
 
   Future<Map<String, String>?> form(String title, List<String> labels,
-      {String actionLabel = 'Guardar'}) async {
-    final controllers = {
-      for (final label in labels) label: TextEditingController()
-    };
-    final result = await showDialog<Map<String, String>>(
-        context: context,
-        builder: (context) => AlertDialog(
-                title: Text(title),
-                content: SingleChildScrollView(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  for (final label in labels)
-                    TextField(
-                        controller: controllers[label],
-                        decoration: InputDecoration(labelText: label))
-                ])),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Cancelar')),
-                  FilledButton(
-                      onPressed: () => Navigator.pop(context, {
-                            for (final entry in controllers.entries)
-                              entry.key: entry.value.text.trim()
-                          }),
-                      child: Text(actionLabel))
-                ]));
-    for (final controller in controllers.values) {
-      controller.dispose();
-    }
-    return result;
-  }
+          {String actionLabel = 'Guardar'}) =>
+      showDialog<Map<String, String>>(
+          context: context,
+          builder: (_) => FormDialog(
+              title: title, labels: labels, actionLabel: actionLabel));
 
   Future<void> address() async {
     final selected = await Navigator.of(context).push<String>(MaterialPageRoute(
