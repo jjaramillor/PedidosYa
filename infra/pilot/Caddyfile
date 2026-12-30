@@ -1,0 +1,27 @@
+{$PILOT_DOMAIN} {
+    encode gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+        -Server
+    }
+    @backend path /api/* /hubs/*
+    handle @backend {
+        request_body {
+            max_size 6MB
+        }
+        reverse_proxy api:8080 {
+            header_up Host {hostport}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up -X-Forwarded-Host
+        }
+    }
+    # Keep dependency diagnostics private to the Docker network.
+    handle /health/* {
+        respond 404
+    }
+    handle {
+        reverse_proxy web:80
+    }
+}

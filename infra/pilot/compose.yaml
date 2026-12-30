@@ -1,0 +1,82 @@
+name: pedidosya-pilot
+services:
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PILOT_DOMAIN: ${PILOT_DOMAIN:?Set the public domain in the private env file}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls-data:/data
+      - tls-config:/config
+    networks:
+      pilot:
+        ipv4_address: 172.30.90.10
+    depends_on: [web, api]
+  web:
+    build:
+      context: ../../clients/web
+    restart: unless-stopped
+    networks: [pilot]
+    depends_on: [api]
+  api:
+    build:
+      context: ../..
+      dockerfile: src/Delivery.Api/Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+    volumes:
+      - ${PILOT_PRIVATE_DIR:?Prepare private configuration}/config.private.json:/app/appsettings.Production.json:ro
+      - api-keys:/app/keys
+      - api-documents:/app/uploads
+    networks: [pilot]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+  postgres:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: delivery
+      POSTGRES_USER: delivery
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    networks: [pilot]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U delivery -d delivery"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "/run/secrets/redis_config"]
+    secrets: [redis_config]
+    volumes: ["redis-data:/data"]
+    networks: [pilot]
+    healthcheck:
+      # Readiness confirms the authenticated server is listening, without a password argument.
+      test: ["CMD-SHELL", "redis-cli ping 2>&1 | grep -q NOAUTH"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+secrets:
+  postgres_password:
+    file: ${PILOT_PRIVATE_DIR:?Prepare private configuration}/postgres.password
+  redis_config:
+    file: ${PILOT_PRIVATE_DIR:?Prepare private configuration}/redis.conf
+networks:
+  pilot:
+    ipam:
+      config: [{subnet: 172.30.90.0/24}]
+volumes:
+  postgres-data:
+  redis-data:
+  api-keys:
+  api-documents:
+  tls-data:
+  tls-config:
