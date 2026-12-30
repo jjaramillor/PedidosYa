@@ -4,6 +4,8 @@ El Compose de la raíz sigue siendo desarrollo. `infra/pilot/compose.yaml` prepa
 
 ## Datos necesarios
 
+Dominio base confirmado por el usuario: `me365.store`. Consulta DNS de solo lectura: NS `ns35.domaincontrol.com`/`ns36.domaincontrol.com`, A raíz `23.227.38.65`; no se obtuvo respuesta A para `delivery.me365.store`. La IP raíz coincide con la [IP documentada por Shopify](https://help.shopify.com/en/manual/domains/domains-terminology); esto no verifica titularidad, actividad de una tienda ni acceso al proveedor. Propuesta pendiente de confirmar: `delivery.me365.store` como origen único para web/API, conservando el dominio raíz. No se modificaron registros ni se publicaron servicios. Faltan servidor/IP, acceso DNS y SMTP. Reconsultar antes de aplicar cualquier cambio.
+
 - Dominio concreto y acceso DNS, servidor Linux con Docker/Compose, IP y acceso de despliegue.
 - SMTP con STARTTLS, host/puerto, usuario y contraseña si requiere autenticación, remitente verificado. Confirmar SPF/DKIM y política DMARC con el proveedor; la aplicación no verifica el dominio por sí misma.
 - Versiones y contenido publicados de términos/privacidad, contacto y responsable operativo.

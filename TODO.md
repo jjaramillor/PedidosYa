@@ -48,7 +48,7 @@ Detalle de brechas, evidencia y criterios: [plan de lanzamiento](docs/mvp/brecha
 
 Disponibles declarados: **Android físico y dominio temporal** (URL, versión Android y acceso DNS aún no registrados). Confirmar/preparar:
 
-- [ ] INS-01 URL/dominio y acceso DNS; servidor con Docker y persistencia, acceso de despliegue y HTTPS. Dimensionar antes de contratar si no existe.
+- [ ] INS-01 Dominio base confirmado: me365.store; faltan acceso DNS, servidor/IP con Docker y persistencia, acceso de despliegue y HTTPS. Propuesta de subdominio delivery.me365.store pendiente de confirmar; no alterar el servicio raíz existente. Dimensionar antes de contratar si no existe.
 - [ ] INS-02 Cuenta Yape/Plin receptora **de la plataforma**, titular visible, QR y responsable de verificar abonos (modelo de cobro ya elegido). Probar ambas billeteras con el QR real. Credenciales en entorno privado, no en Git.
 - [ ] INS-03 Proveedor SMTP, remitente y acceso DNS para verificarlo. El correo debe llegar a destinatarios externos.
 - [ ] INS-04 Android, cable USB y depuración USB; identificar modelo/versión y preparar firma de distribución.
